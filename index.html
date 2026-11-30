@@ -606,6 +606,7 @@ function renderLancamentos(){
       <div class="expenseActions">
         ${!l.applied?`<button class="btn small" onclick="applyLancNow('${l.id}')">Aplicar agora</button>`:`<button class="btn small outline" onclick="unapplyLancNow('${l.id}')">Desfazer</button>`}
         <button class="btn small outline" onclick="openLancForm('${l.id}')">Editar</button>
+        <button class="btn small outline" onclick="DB.openClone('${l.id}')">📋 Clonar</button>
       </div>
     </div>`).join('') : '<div class="emptyState">Nenhum lançamento encontrado</div>'}
   </div>`;
@@ -1522,7 +1523,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='27-NOV-SALARIO-VALE-2';
+DB.currentVersion='28-NOV-DIDI-CLONAR-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -2714,6 +2715,147 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
       return 'Salvei, Jhony. '+DB.rawMoney(l.amount)+' em '+(l.desc||'Salário')+' entraram inteiros no saldo, sem desconto de vale.'+(p>0?' O vale de '+DB.rawMoney(p)+' continua pendente para o próximo salário.':'');
     }
     return recAntes.apply(this, arguments);
+  };
+})();
+</script>
+<script>
+/* ===== Didi: calar/encerrar, fala mais curta, atalhos de conversa, "e de janeiro?" + clonar conta ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const norm = s => DB.norm(String(s==null?'':s));
+  const MES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const mesTexto = off => { const p = todayStr().slice(0,7).split('-').map(Number), d = new Date(p[0], p[1]-1+off, 1);
+    return MES[d.getMonth()] + (d.getFullYear() !== Number(todayStr().slice(0,4)) ? ' de '+d.getFullYear() : ''); };
+
+  const st = document.createElement('style');
+  st.textContent = '#db-stop-pill{display:none;position:fixed;right:12px;top:76px;z-index:100000;border:none;border-radius:999px;padding:12px 20px;font-size:14px;font-weight:700;color:#fff;background:#b3261e;box-shadow:0 6px 18px rgba(0,0,0,.35)}'
+    + '.didiHead .db-hush{border:none;border-radius:999px;padding:6px 10px;margin-right:6px;font-size:12px;font-weight:700;background:rgba(255,255,255,.18);color:inherit}'
+    + '.db-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.db-chips button{border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;border-radius:999px;padding:7px 12px;font-size:12.5px}';
+  document.head.appendChild(st);
+
+  /* ---- calar / encerrar ---- */
+  const pill = document.createElement('button'); pill.id = 'db-stop-pill'; pill.type = 'button'; pill.textContent = '🔇 Parar de falar';
+  document.body.appendChild(pill);
+  const falando = () => !!(DB.speaking || (window.speechSynthesis && speechSynthesis.speaking));
+  const updatePill = () => { pill.style.display = falando() ? 'block' : 'none'; };
+  DB.shutUp = function(manterOuvindo){
+    try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+    DB.speaking = false; clearTimeout(DB.speechWatch); clearTimeout(DB.listenTimer); updatePill();
+    setTimeout(function(){ DB.voiceStatus(DB.voice ? 'Calada. Pode falar ou digitar.' : 'Calada.'); if(DB.voice && manterOuvindo!==false) DB.scheduleListen(); updatePill(); }, 150);
+  };
+  DB.endSession = function(){ DB.shutUp(false); DB.stopVoice(); setTimeout(function(){ DB.voiceStatus('Microfone desligado. Toque no microfone para falar de novo.'); }, 250); };
+  pill.onclick = function(){ DB.shutUp(); };
+  setInterval(updatePill, 250);
+  setInterval(function(){
+    const head = document.querySelector('#didiPanel .didiHead'); if(!head || head.querySelector('.db-hush')) return;
+    const close = head.querySelector('.didiClose');
+    const mk = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'db-hush'; b.textContent = txt; b.onclick = fn; return b; };
+    head.insertBefore(mk('🔇 Calar', function(){ DB.shutUp(); }), close || null);
+    head.insertBefore(mk('⏹ Encerrar', function(){ DB.endSession(); }), close || null);
+  }, 1000);
+
+  /* ---- fala mais curta: o resto fica na tela ---- */
+  if(window.speechSynthesis && !speechSynthesis.__dbCap){
+    const orig = speechSynthesis.speak.bind(speechSynthesis), MAX = 280;
+    speechSynthesis.speak = function(u){
+      try{
+        if(u && typeof u.text === 'string' && u.text.length > MAX){
+          let t = u.text.slice(0, MAX); const k = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '));
+          t = k > 120 ? t.slice(0, k+1) : t.slice(0, Math.max(t.lastIndexOf(' '), 100));
+          u.text = t.trim() + ' O restante está na tela.';
+        }
+      }catch(e){}
+      return orig(u);
+    };
+    speechSynthesis.__dbCap = true;
+  }
+
+  /* ---- comandos por voz e "e de janeiro?" ---- */
+  const SILENCIO = /^(?:ok\s+|certo\s+)?(?:didi\s+)?(?:por favor\s+)?(?:pode\s+|ja\s+)?(?:parar|para|pare|chega|silencio|calar|cala|fica quieta|quieta)(?:\s+(?:de falar|agora|por favor|didi|ai|ja))*$/;
+  const AGRADECE = /^(?:ok\s+|certo\s+)?(?:didi\s+)?(?:muito\s+)?(?:obrigad[oa]|valeu|so isso|e so isso|nada mais|era isso|pode encerrar)(?:\s+(?:didi|por favor|ai))*$/;
+  const MESRX = 'janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro';
+  const handleAntes = DB.handle;
+  DB.handle = async function(text){
+    const t = norm(text).trim();
+    if(SILENCIO.test(t)){ if(falando()) DB.shutUp(); else DB.endSession(); return true; }
+    if(AGRADECE.test(t)){ DB.flow = null; DB.stopVoice(); DB.say('De nada, Jhony. Se precisar, é só chamar.'); return true; }
+    const f = t.match(new RegExp('^e\\s+(?:de\\s+|do\\s+|em\\s+|para\\s+|pra\\s+)?(?:o\\s+)?('+MESRX+'|mes que vem|proximo mes|mes passado|este mes|esse mes)(?:\\s+de\\s+(20\\d{2}))?\\??$'));
+    if(f && DB._lastFinQ){
+      let alvo = f[1] + (f[2] ? ' de '+f[2] : '');
+      if(/mes que vem|proximo mes/.test(f[1])) alvo = mesTexto(1); else if(f[1]==='mes passado') alvo = mesTexto(-1); else if(/este mes|esse mes/.test(f[1])) alvo = mesTexto(0);
+      let q = DB._lastFinQ.replace(/\b20\d{2}\b/g,' ').replace(/\bde\s+(?=$|\s)/g,' ');
+      const rx = new RegExp('\\b('+MESRX+')\\b|mes que vem|proximo mes|mes passado|este mes|esse mes');
+      q = rx.test(q) ? q.replace(rx, alvo) : q.trim()+' de '+alvo;
+      return DB.handle(q.replace(/\s+/g,' ').trim());
+    }
+    const r = await handleAntes.apply(this, arguments);
+    if(/pagamento|previs|entrada|saida|gasto|recebimento|a pagar|a receber/.test(t)) DB._lastFinQ = t;
+    return r;
+  };
+
+  /* ---- atalhos de conversa depois das respostas ---- */
+  const sayAntes = DB.say;
+  DB.say = function(message){
+    const r = sayAntes.apply(this, arguments);
+    setTimeout(function(){ try{ DB.addChips(String(message)); }catch(e){} }, 80);
+    return r;
+  };
+  DB.addChips = function(msg){
+    const box = document.getElementById('didiBody'); if(!box) return;
+    box.querySelectorAll('.db-chips').forEach(e => e.remove());
+    if(DB.flow || msg.length < 35) return;
+    const m = norm(msg), atual = mesTexto(0), prox = mesTexto(1);
+    let ch = [];
+    if(/pagamento|a pagar|previst|saidas? pagas?|vencer/.test(m)){
+      ch = [['📅 Previsão de '+prox, 'previsão de pagamentos de '+prox], ['✅ Pagos em '+atual, 'pagamentos realizados de '+atual], ['💰 Entradas de '+atual, 'entradas de '+atual]];
+      if(DB._lastFinQ && /pagamento|previs/.test(DB._lastFinQ) && !/enviar|envie|mande/.test(DB._lastFinQ)) ch.push(['📲 Enviar por WhatsApp', 'enviar '+DB._lastFinQ+' por whatsapp']);
+    } else if(/entrada|recebid|recebimento/.test(m)){
+      ch = [['📤 Saídas de '+atual, 'pagamentos realizados de '+atual], ['📅 Previsão de '+prox, 'previsão de pagamentos de '+prox], ['💼 Meu saldo', 'meu saldo']];
+    } else if(/saldo/.test(m)){
+      ch = [['📅 Previsão de '+atual, 'previsão de pagamentos de '+atual], ['💰 Entradas de '+atual, 'entradas de '+atual], ['✅ Pagos em '+atual, 'pagamentos realizados de '+atual]];
+    } else return;
+    const div = document.createElement('div'); div.className = 'didiQuick db-chips';
+    ch.forEach(function(p){ const b = document.createElement('button'); b.type = 'button'; b.textContent = p[0]; b.onclick = function(){ DB.dispatch(p[1]); }; div.appendChild(b); });
+    box.appendChild(div); box.scrollTop = box.scrollHeight;
+  };
+
+  /* ---- clonar a conta para o próximo mês ---- */
+  const addMesSeguro = function(ds, n){
+    const p = ds.split('-').map(Number), t = new Date(p[0], p[1]-1+n, 1), ult = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+    return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(Math.min(p[2], ult)).padStart(2,'0');
+  };
+  DB.openClone = function(id, aposPagar){
+    const l = state.lancamentos.find(x=>x.id===id); if(!l) return;
+    if(l.cardId){ openSheet('Clonar conta', '<p>Este item é de cartão: as faturas já seguem de mês em mês. Para compras novas, lance pela fatura.</p><button class="btn outline block" onclick="closeSheet()">Entendi</button>'); return; }
+    const data = addMesSeguro(l.date || todayStr(), 1);
+    openSheet(aposPagar ? 'Conta paga! Criar a do próximo mês?' : 'Clonar para o próximo mês',
+      '<p><b>'+esc(l.desc||'Conta')+'</b>'+(l.category?' · '+esc(l.category):'')+'</p>'
+      + '<label for="db-clone-valor">Valor</label><input class="db-field" id="db-clone-valor" inputmode="decimal" value="'+esc(String(Number(l.amount||0)).replace('.',','))+'">'
+      + '<label for="db-clone-data">Vence em</label><input class="db-field" id="db-clone-data" type="date" value="'+data+'">'
+      + '<p class="muted" style="font-size:12.5px">Cria como <b>previsto</b> (nada sai do saldo até você dar baixa). Ajuste o valor e a data se mudaram.</p>'
+      + '<button class="btn block" onclick="DB.saveClone(\''+id+'\')">Criar para o próximo mês</button>'
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Agora não</button>');
+  };
+  DB.saveClone = function(id){
+    const l = state.lancamentos.find(x=>x.id===id); if(!l) return;
+    const valor = DB.parseAmount(document.getElementById('db-clone-valor').value), data = document.getElementById('db-clone-data').value;
+    if(!(valor > 0)){ toast('Informe um valor maior que zero.'); return; }
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(data)){ toast('Informe a data.'); return; }
+    const jaTem = state.lancamentos.some(x=>!x.trashed && x.type===l.type && x.desc===l.desc && x.date && x.date.slice(0,7)===data.slice(0,7));
+    if(jaTem && !confirm('Já existe "'+l.desc+'" em '+data.slice(5,7)+'/'+data.slice(0,4)+'. Criar mesmo assim?')) return;
+    snapshot();
+    state.lancamentos.push({id:uid('lc'), type:l.type, desc:l.desc, category:l.category, amount:valor, date:data, purchaseDate:data, status:'previsto', installments:1, installmentNum:1, groupId:null, cardId:null, receipt:null, trashed:false, applied:false, clonedFrom:l.id});
+    logHist('Conta clonada: '+l.desc+' → '+fmtDate(data)+' ('+DB.rawMoney(valor)+')');
+    save(); closeSheet(); render(); toast('Criada: '+l.desc+' · '+fmtDate(data)+' · '+DB.rawMoney(valor));
+  };
+  const aplicarAntes = applyLancNow;
+  applyLancNow = function(id){
+    const l0 = state.lancamentos.find(x=>x.id===id), ja = !!(l0 && l0.applied);
+    const r = aplicarAntes.apply(this, arguments);
+    const l = state.lancamentos.find(x=>x.id===id);
+    if(l && !ja && l.applied && l.type==='saida' && !l.cardId && (l.installments||1)===1) setTimeout(function(){ DB.openClone(id, true); }, 500);
+    return r;
   };
 })();
 </script>
