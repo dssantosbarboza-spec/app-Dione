@@ -236,7 +236,7 @@ function addMonthsIso(dateStr, n){ const d = new Date(dateStr+"T00:00:00"); d.se
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
 function logHist(text){ state.history.unshift({id:uid('h'), ts:new Date().toISOString(), text}); if(state.history.length>500) state.history.pop(); }
 function pushMovement(type, desc, amount){ state.movements.unshift({id:uid('mov'), ts:new Date().toISOString(), type, desc, amount}); if(state.movements.length>2000) state.movements.pop(); }
-function snapshot(){ state.undoSnapshots.push(JSON.stringify({saldo:state.saldo,lancamentos:state.lancamentos,cards:state.cards,loan:state.loan,debts:state.debts,boxes:state.boxes,movements:state.movements,dbTrips:state.dbTrips,viagem:state.viagem,pendingSalaryDeduction:state.pendingSalaryDeduction})); if(state.undoSnapshots.length>20) state.undoSnapshots.shift(); }
+function snapshot(){ state.undoSnapshots.push(JSON.stringify({saldo:state.saldo,lancamentos:state.lancamentos,cards:state.cards,loan:state.loan,debts:state.debts,boxes:state.boxes,movements:state.movements,dbTrips:state.dbTrips,viagem:state.viagem,pendingSalaryDeduction:state.pendingSalaryDeduction,extraLoans:state.extraLoans})); if(state.undoSnapshots.length>20) state.undoSnapshots.shift(); }
 function undoLast(){
   if(!state.undoSnapshots.length){ toast("Nada para desfazer"); return; }
   const s = JSON.parse(state.undoSnapshots.pop());
@@ -399,6 +399,7 @@ function monthlyPendingSaidas(ym){
   if(state.loan.paidCount < state.loan.installmentsCount && state.loan.nextDate && state.loan.nextDate.slice(0,7)===ym){
     total += Number(state.loan.installmentValue||0);
   }
+  total += (typeof DB.extraLoansMonth==='function' ? DB.extraLoansMonth(ym) : 0);
   state.debts.filter(d=>!d.paid && d.dueDate && d.dueDate.slice(0,7)===ym).forEach(d=> total += Number(d.amount||0));
   return total;
 }
@@ -449,7 +450,7 @@ function monthlyNetEstimate(){
   const nMonths = Math.max(1, months.size);
   const entradasMedia = realizadas.filter(l=>l.type==='entrada').reduce((s,l)=>s+Number(l.amount||0),0) / nMonths;
   const saidasMedia = realizadas.filter(l=>l.type==='saida').reduce((s,l)=>s+Number(l.amount||0),0) / nMonths;
-  const loanM = state.loan.paidCount<state.loan.installmentsCount? state.loan.installmentValue:0;
+  const loanM = (state.loan.paidCount<state.loan.installmentsCount? state.loan.installmentValue:0) + (typeof DB.extraLoansMonthly==='function' ? DB.extraLoansMonthly() : 0);
   const boxesM = state.boxes.reduce((s,b)=>s+Number(b.monthlyPlan||0),0);
   return entradasMedia - saidasMedia - loanM - boxesM;
 }
@@ -483,7 +484,7 @@ function renderSituacao(){
   const podeGastar = quantoPodeGastar();
   const pct = saldo>0 ? Math.max(0,Math.min(100, (podeGastar/saldo)*100)) : 0;
   const ym = todayStr().slice(0,7);
-  const billsSummary = DB.homeBillsSummary(ym);
+  const billsSummary = DB.homeBillsSummary(typeof DB.billsViewMonth==='function' ? DB.billsViewMonth(ym) : ym);
   const recebidoMes = totalMesPorTipo(ym,'entrada');
   const pagoMes = totalMesPorTipo(ym,'saida');
   const compromissos = allPendingCommitments().filter(c=>{
@@ -496,7 +497,7 @@ function renderSituacao(){
     <h3>Saldo disponível <span>✦</span></h3>
     <div class="big db-home-value"><span class="db-money">${fmt(saldo)}</span></div>
     <div class="muted">${DB.monthLabel(ym)}</div>
-  </div><div class="card db-home-bills db-bills-${billsSummary.tone}" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openBillsList()" onkeydown="if(event.key==='Enter')DB.openBillsList()"><h3>Contas a vencer</h3><div class="big">${fmt(billsSummary.total)}</div><div class="muted">${DB.monthLabel(ym)} · toque para ver a relação</div></div></div>
+  </div><div class="card db-home-bills db-bills-${billsSummary.tone}" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openBillsList()" onkeydown="if(event.key==='Enter')DB.openBillsList()"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><h3 style="margin:0">Contas a vencer</h3><span class="db-bills-nav"><button type="button" class="db-bills-arrow" aria-label="Mês anterior" ${(DB.billsOffset||0)>0?'':'disabled'} onclick="event.stopPropagation();DB.billsStep(-1)">‹</button><button type="button" class="db-bills-arrow" aria-label="Próximo mês" ${DB.billsHasNext()?'':'disabled'} onclick="event.stopPropagation();DB.billsStep(1)">›</button></span></div><div class="big">${fmt(billsSummary.total)}</div><div class="muted">${DB.monthLabel(DB.billsViewMonth(ym))} · toque para ver a relação</div></div></div>
   <div class="grid2 db-home-totals">
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('entrada')" onkeydown="if(event.key==='Enter')DB.openMonthList('entrada')"><h3>↙ Entradas do mês</h3><div class="big" style="font-size:19px;color:var(--green)">${fmt(recebidoMes)}</div><div class="muted" style="font-size:11px;margin-top:4px">toque para ver a relação</div></div>
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('saida')" onkeydown="if(event.key==='Enter')DB.openMonthList('saida')"><h3>↗ Saídas do mês</h3><div class="big" style="font-size:19px;color:var(--red)">${fmt(pagoMes)}</div><div class="muted" style="font-size:11px;margin-top:4px">toque para ver a relação</div></div>
@@ -1095,6 +1096,7 @@ function renderProjecao(){
     <h3>Lançamentos já feitos para ${nomeMes}</h3>
     ${lancDoMes.length? lancDoMes.map(l=>`<div class="row"><span>${l.type==='entrada'?'🟢':'🔴'} ${l.desc} <span class="muted">(${fmtDate(l.date)})</span></span><b style="color:${l.type==='entrada'?'var(--green)':'var(--ink)'}">${l.type==='entrada'?'+':''}${fmt(l.amount)}</b></div>`).join(''): '<div class="emptyState">Nada lançado ainda para este mês</div>'}
     ${loanNoMes?`<div class="row"><span>Parcela do empréstimo</span><b>${fmt(state.loan.installmentValue)}</b></div>`:''}
+    ${typeof DB.extraLoanRows==='function'?DB.extraLoanRows(ym):''}
     ${dividasNoMes.map(d=>`<div class="row"><span>Dívida: ${d.desc}</span><b>${fmt(d.amount)}</b></div>`).join('')}
     <button class="btn small outline" style="margin-top:10px" onclick="openLancForm(null,null,'${ym}-05')">+ Adicionar lançamento para este mês</button>
   </div>`;
@@ -1154,7 +1156,7 @@ function drawCalendar(){
     const iso = `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     const hasInc = activeLanc().some(l=>l.date===iso && l.type==='entrada');
     const hasExp = activeLanc().some(l=>l.date===iso && l.type==='saida');
-    const hasCard = state.cards.some(c=>c.dueDay===d) || (state.loan.nextDate===iso) || state.debts.some(deb=>deb.dueDate===iso);
+    const hasCard = state.cards.some(c=>c.dueDay===d) || (state.loan.nextDate===iso) || (typeof DB.extraLoansOn==='function' && DB.extraLoansOn(iso).length>0) || state.debts.some(deb=>deb.dueDate===iso);
     html += `<div class="calDay ${iso===todayIso?'today':''}" onclick="showCalDay('${iso}')">${d}
       <div class="dots">${hasInc?'<span class="dot inc"></span>':''}${hasExp?'<span class="dot exp"></span>':''}${hasCard?'<span class="dot card"></span>':''}</div>
     </div>`;
@@ -1166,6 +1168,7 @@ function showCalDay(iso){
   let items = [];
   activeLanc().filter(l=>l.date===iso).forEach(l=>items.push(`${l.type==='entrada'?'💰':'🧾'} ${l.desc}: ${l.type==='entrada'?'+':''}${fmt(l.amount)}`));
   state.cards.filter(c=>c.dueDay===d).forEach(c=>items.push(`💳 Vencimento ${c.name}`));
+  (typeof DB.extraLoansOn==='function'?DB.extraLoansOn(iso):[]).forEach(x=>items.push('📉 '+x.desc+': '+fmt(x.amount)));
   if(state.loan.nextDate===iso) items.push(`📉 Parcela do empréstimo: ${fmt(state.loan.installmentValue)}`);
   state.debts.filter(deb=>deb.dueDate===iso).forEach(deb=>items.push(`⚠️ ${deb.desc}: ${fmt(deb.amount)}`));
   document.getElementById('calDetail').innerHTML = `<h3>${fmtDate(iso)}</h3>${items.length?items.map(t=>`<div class="row"><span>${t}</span></div>`).join(''):'<div class="emptyState">Sem eventos neste dia</div>'}`;
@@ -1523,7 +1526,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='28-NOV-DIDI-CLONAR-1';
+DB.currentVersion='03-DEC-EMPRESTIMOS-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -2856,6 +2859,194 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     const l = state.lancamentos.find(x=>x.id===id);
     if(l && !ja && l.applied && l.type==='saida' && !l.cardId && (l.installments||1)===1) setTimeout(function(){ DB.openClone(id, true); }, 500);
     return r;
+  };
+})();
+</script>
+<script>
+/* ===== Contas a vencer na tela inicial: setas para navegar entre os meses ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const ymAdd = (ym, n) => { const p = ym.split('-').map(Number), d = new Date(p[0], p[1]-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); };
+  DB.billsOffset = 0;
+  DB.billsViewMonth = ymNow => ymAdd(ymNow, DB.billsOffset||0);
+  DB.billsStep = function(delta){ DB.billsOffset = Math.max(0, Math.min(12, (DB.billsOffset||0) + delta)); render(); };
+  const st = document.createElement('style');
+  st.textContent = '.db-bills-arrow{border:none;background:rgba(127,127,127,.2);color:inherit;border-radius:8px;width:32px;height:32px;font-size:22px;line-height:1;margin-left:6px;padding:0;cursor:pointer}.db-bills-arrow:disabled{opacity:.3;cursor:default}';
+  document.head.appendChild(st);
+  /* a relação acompanha o mês escolhido nas setas */
+  DB.openBillsList = function(){
+    const hoje = todayStr(), ym = DB.billsViewMonth(hoje.slice(0,7));
+    const itens = allPendingCommitments()
+      .filter(l => l.type!=='entrada' && !l.noDate && String(l.date).slice(0,7)===ym)
+      .sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+    const total = Math.round(itens.reduce((s,l)=>s+Math.max(0,Number(l.amount)||0),0)*100)/100;
+    const oculto = !!DB.hidden, din = v => oculto ? '••••••' : DB.rawMoney(v);
+    const rotulo = l => l.date<hoje ? 'Atrasada · venceu em '+fmtDate(l.date) : (l.date===hoje ? 'Vence hoje' : 'Vence em '+fmtDate(l.date));
+    const lista = itens.length
+      ? '<ul class="db-pay-list" style="max-height:50vh;overflow-y:auto;-webkit-overflow-scrolling:touch">'+itens.map(l=>'<li><div><span class="db-pay-title">'+esc(l.desc||'Conta')+'</span><small>'+esc(rotulo(l))+(l.category?' · '+esc(l.category):'')+'</small></div><span class="db-pay-amount">'+esc(din(l.amount))+'</span></li>').join('')+'</ul>'
+      : '<p class="muted">Nenhuma conta a vencer neste mês.</p>';
+    openSheet('Contas a vencer — '+DB.monthLabel(ym),
+      '<div class="row"><span><b>Total</b> · '+itens.length+(itens.length===1?' conta':' contas')+'</span><b>'+esc(din(total))+'</b></div>'
+      + (oculto ? '<p class="muted" style="font-size:12.5px;margin:6px 0 0">Valores ocultos. Use “Mostrar valores” na tela inicial para vê-los.</p>' : '')
+      + lista
+      + '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn outline" style="flex:1" '+((DB.billsOffset||0)>0?'':'disabled')+' onclick="closeSheet();DB.billsStep(-1);setTimeout(DB.openBillsList,150)">‹ Mês anterior</button><button class="btn outline" style="flex:1" '+(DB.billsHasNext()?'':'disabled')+' onclick="closeSheet();DB.billsStep(1);setTimeout(DB.openBillsList,150)">Próximo mês ›</button></div>'
+      + '<button class="btn block" style="margin-top:8px" onclick="closeSheet()">Fechar</button>');
+  };
+})();
+</script>
+<script>
+/* ===== Empréstimos editáveis + segundo empréstimo + setas só para meses com contas ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const r2 = n => Math.round(Number(n||0)*100)/100;
+  const money = v => DB.rawMoney(v);
+  const ymOf = d => String(d||'').slice(0,7);
+  const ymAdd = (ym, n) => { const p = ym.split('-').map(Number), d = new Date(p[0], p[1]-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); };
+  DB.addMonthsDay = function(ds, n, dia){
+    const p = ds.split('-').map(Number), t = new Date(p[0], p[1]-1+n, 1), ult = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+    return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(Math.min(dia||p[2], ult)).padStart(2,'0');
+  };
+
+  /* ---- dados ---- */
+  const normAntes = DB.normalize;
+  DB.normalize = function(){
+    const r = normAntes.apply(this, arguments);
+    if(!Array.isArray(state.extraLoans)) state.extraLoans = [];
+    if(!state.extraLoansSeed){
+      state.extraLoansSeed = true;
+      if(!state.extraLoans.length){
+        const hoje = todayStr(), dia = Math.min(28, Number(hoje.slice(8,10)));
+        state.extraLoans.push({id:uid('ln'), name:'Empréstimo 2', total:0, installmentsCount:12, paidCount:0, installmentValue:0, values:[], dueDay:dia, nextDate:DB.addMonthsDay(hoje, 1, dia)});
+      }
+    }
+    return r;
+  };
+  DB.loanValueAt = (L, i) => { const v = (L.values && L.values[i]!=null && L.values.length) ? L.values[i] : L.installmentValue; return Number(v||0); };
+  DB.loanDue = (L, k) => DB.addMonthsDay(L.nextDate, k, L.dueDay);
+  DB.loanRemainingOf = L => { let s = 0; for(let i=L.paidCount; i<L.installmentsCount; i++) s += DB.loanValueAt(L, i); return r2(s); };
+  DB.extraInstallments = function(L){            /* parcelas que faltam, com data e valor */
+    const out = []; if(!L.nextDate) return out;
+    for(let i=L.paidCount, k=0; i<L.installmentsCount; i++, k++){ const v = DB.loanValueAt(L, i); if(v>0) out.push({date:DB.loanDue(L,k), amount:v, num:i+1, loan:L}); }
+    return out;
+  };
+  DB.extraLoansMonth = ym => r2((state.extraLoans||[]).reduce((s,L)=>s+DB.extraInstallments(L).filter(x=>ymOf(x.date)===ym).reduce((t,x)=>t+x.amount,0),0));
+  DB.extraLoansMonthly = () => r2((state.extraLoans||[]).reduce((s,L)=>s+(L.paidCount<L.installmentsCount?DB.loanValueAt(L,L.paidCount):0),0));
+  DB.extraLoansOn = iso => (state.extraLoans||[]).flatMap(L=>DB.extraInstallments(L).filter(x=>x.date===iso).map(x=>({desc:'Parcela do empréstimo — '+(L.name||'Empréstimo'), amount:x.amount})));
+  DB.extraLoanRows = ym => (state.extraLoans||[]).flatMap(L=>DB.extraInstallments(L).filter(x=>ymOf(x.date)===ym).map(x=>'<div class="row"><span>Parcela '+x.num+'/'+L.installmentsCount+' — '+esc(L.name||'Empréstimo')+'</span><b>'+fmt(x.amount)+'</b></div>')).join('');
+  const restAntes = loanRemaining;
+  loanRemaining = function(){ return restAntes.apply(this, arguments) + (state.extraLoans||[]).reduce((s,L)=>s+DB.loanRemainingOf(L),0); };
+  const pendAntes = allPendingCommitments;
+  allPendingCommitments = function(){
+    const list = pendAntes.apply(this, arguments);
+    (state.extraLoans||[]).forEach(L => DB.extraInstallments(L).forEach(x => list.push({date:x.date, desc:'Parcela do empréstimo — '+(L.name||'Empréstimo'), amount:x.amount, type:'emprestimo'})));
+    return list;
+  };
+
+  /* ---- tela do empréstimo ---- */
+  DB.extraLoansHTML = function(){
+    return (state.extraLoans||[]).map(L => {
+      const falta = L.installmentsCount - L.paidCount, v = DB.loanValueAt(L, L.paidCount), cfg = v>0 || falta<=0;
+      return '<div class="card"><h3>'+esc(L.name||'Empréstimo')+'</h3>'
+        + '<div class="row"><span>Parcelas pagas</span><b>'+L.paidCount+' de '+L.installmentsCount+'</b></div>'
+        + '<div class="row"><span>Faltam</span><b>'+Math.max(0,falta)+'</b></div>'
+        + '<div class="row"><span>Parcela atual</span><b>'+(v>0?fmt(v):'— (edite e informe o valor)')+'</b></div>'
+        + '<div class="row"><span>Próxima parcela</span><b>'+(L.nextDate?fmtDate(L.nextDate):'—')+'</b></div>'
+        + '<div class="row"><span>Ainda a pagar</span><b>'+fmt(DB.loanRemainingOf(L))+'</b></div>'
+        + '<div style="display:flex;gap:8px;margin-top:10px">'
+        + (falta>0 ? '<button class="btn" style="flex:1" '+(cfg?'':'')+' onclick="DB.payExtraLoan(\''+L.id+'\')">Pagar parcela'+(v>0?' ('+fmt(v)+')':'')+'</button>' : '<b style="flex:1;align-self:center">✅ Quitado</b>')
+        + '<button class="btn outline" onclick="DB.openLoanForm(\''+L.id+'\')">✏️ Editar</button></div></div>';
+    }).join('') + '<div class="card"><button class="btn outline block" onclick="DB.newLoan()">+ Novo empréstimo</button></div>';
+  };
+  const empAntes = renderEmprestimo;
+  renderEmprestimo = function(){
+    let h = empAntes.apply(this, arguments);
+    const marker = '<div class="card"><h3>Dívidas</h3>', k = h.indexOf(marker);
+    const editMain = '<button class="btn small outline" style="margin-top:10px" onclick="DB.openLoanForm(\'main\')">✏️ Editar empréstimo</button>';
+    if(k >= 0){ let head = h.slice(0,k), tail = h.slice(k); head = head.replace(/<\/div>\s*$/, editMain+'</div>\n  '); return head + DB.extraLoansHTML() + tail; }
+    return h + DB.extraLoansHTML();
+  };
+
+  /* ---- editar / criar / excluir ---- */
+  DB.findLoan = which => which==='main' ? state.loan : (state.extraLoans||[]).find(x=>x.id===which);
+  DB.openLoanForm = function(which){
+    const L = DB.findLoan(which); if(!L) return; const main = which==='main';
+    const vals = (!main && L.values && L.values.length) ? L.values.map(v=>String(v).replace('.',',')).join('; ') : '';
+    openSheet(main ? 'Editar empréstimo' : 'Editar — '+(L.name||'Empréstimo'),
+      '<label for="db-ln-name">Nome</label><input class="db-field" id="db-ln-name" value="'+esc(L.name|| (main?'Empréstimo':'Empréstimo'))+'">'
+      + '<label for="db-ln-count">Número de parcelas</label><input class="db-field" id="db-ln-count" type="number" inputmode="numeric" min="1" value="'+Number(L.installmentsCount||0)+'">'
+      + '<label for="db-ln-paid">Parcelas já pagas</label><input class="db-field" id="db-ln-paid" type="number" inputmode="numeric" min="0" value="'+Number(L.paidCount||0)+'">'
+      + '<label for="db-ln-valor">Valor de cada parcela (R$)</label><input class="db-field" id="db-ln-valor" inputmode="decimal" value="'+esc(String(Number(L.installmentValue||0)).replace('.',','))+'">'
+      + (main ? '' : '<label for="db-ln-vals">Valores diferentes por parcela (opcional)</label><textarea class="db-field" id="db-ln-vals" rows="3" placeholder="Ex.: 150; 160; 170 … (um valor por parcela, separados por ; ou linha). Deixe vazio para usar o valor de cada parcela acima.">'+esc(vals)+'</textarea>')
+      + '<label for="db-ln-dia">Dia do vencimento</label><input class="db-field" id="db-ln-dia" type="number" inputmode="numeric" min="1" max="31" value="'+Number(L.dueDay||1)+'">'
+      + '<label for="db-ln-next">Próxima parcela vence em</label><input class="db-field" id="db-ln-next" type="date" value="'+esc(L.nextDate||'')+'">'
+      + '<label for="db-ln-total">Valor total do empréstimo (opcional, só informativo)</label><input class="db-field" id="db-ln-total" inputmode="decimal" value="'+esc(String(Number(L.total||0)).replace('.',','))+'">'
+      + '<p id="db-ln-msg" class="muted" style="color:var(--red,#b3261e);min-height:1.2em"></p>'
+      + '<button class="btn block" onclick="DB.saveLoan(\''+which+'\')">Salvar</button>'
+      + (main ? '' : '<button class="btn outline block" style="margin-top:8px;color:var(--red,#b3261e);border-color:var(--red,#b3261e)" onclick="DB.deleteLoan(\''+which+'\')">Excluir este empréstimo</button>')
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.saveLoan = function(which){
+    const L = DB.findLoan(which); if(!L) return; const main = which==='main', g = id => document.getElementById(id), msg = g('db-ln-msg');
+    const n = parseInt(g('db-ln-count').value,10), pago = parseInt(g('db-ln-paid').value,10), v = DB.parseAmount(g('db-ln-valor').value)||0, dia = parseInt(g('db-ln-dia').value,10), prox = g('db-ln-next').value, tot = DB.parseAmount(g('db-ln-total').value)||0;
+    if(!(n>=1)){ msg.textContent = 'O número de parcelas precisa ser 1 ou mais.'; return; }
+    if(!(pago>=0 && pago<=n)){ msg.textContent = 'As parcelas pagas precisam ficar entre 0 e '+n+'.'; return; }
+    if(!(v>=0)){ msg.textContent = 'Informe o valor da parcela.'; return; }
+    if(!(dia>=1 && dia<=31)){ msg.textContent = 'O dia do vencimento vai de 1 a 31.'; return; }
+    if(pago<n && !/^\d{4}-\d{2}-\d{2}$/.test(prox)){ msg.textContent = 'Informe a data da próxima parcela.'; return; }
+    let valores = [];
+    if(!main){
+      const txt = (g('db-ln-vals').value||'').trim();
+      if(txt){ valores = txt.split(/[\n;]+/).map(s=>s.trim()).filter(Boolean).map(s=>DB.parseAmount(s)||0); if(valores.length!==n){ msg.textContent = 'Você informou '+valores.length+' valor(es), mas o empréstimo tem '+n+' parcela(s). Informe '+n+' ou deixe vazio.'; return; } }
+    }
+    snapshot();
+    L.name = (g('db-ln-name').value||'').trim() || 'Empréstimo'; L.installmentsCount = n; L.paidCount = pago; L.installmentValue = v; L.dueDay = dia; L.nextDate = prox || L.nextDate; L.total = tot;
+    if(!main) L.values = valores;
+    logHist('Empréstimo editado: '+L.name+' ('+n+' parcelas, '+pago+' pagas, '+money(v)+')');
+    save(); closeSheet(); render(); toast('Empréstimo atualizado');
+  };
+  DB.newLoan = function(){
+    const hoje = todayStr(), dia = Math.min(28, Number(hoje.slice(8,10)));
+    snapshot();
+    const L = {id:uid('ln'), name:'Empréstimo '+((state.extraLoans||[]).length+2), total:0, installmentsCount:12, paidCount:0, installmentValue:0, values:[], dueDay:dia, nextDate:DB.addMonthsDay(hoje,1,dia)};
+    state.extraLoans.push(L); save(); render(); DB.openLoanForm(L.id);
+  };
+  DB.deleteLoan = function(id){
+    const L = DB.findLoan(id); if(!L) return;
+    if(!confirm('Excluir "'+(L.name||'Empréstimo')+'"? As parcelas já pagas continuam nos lançamentos. Se foi sem querer, dá pra desfazer em Histórico > Desfazer última ação.')) return;
+    snapshot(); state.extraLoans = state.extraLoans.filter(x=>x.id!==id); logHist('Empréstimo excluído: '+(L.name||'')); save(); closeSheet(); render(); toast('Empréstimo excluído');
+  };
+  DB.payExtraLoan = function(id){
+    const L = DB.findLoan(id); if(!L) return;
+    if(L.paidCount >= L.installmentsCount){ toast('Este empréstimo já está quitado.'); return; }
+    const v = DB.loanValueAt(L, L.paidCount);
+    if(!(v>0)){ toast('Toque em Editar e informe o valor da parcela.'); return; }
+    if(!confirm('Pagar a parcela '+(L.paidCount+1)+' de '+L.installmentsCount+' de "'+(L.name||'Empréstimo')+'"?\n\nIsso desconta '+money(v)+' do saldo (hoje: '+money(state.saldo)+').')) return;
+    snapshot();
+    const desc = 'Parcela do empréstimo — '+(L.name||'Empréstimo');
+    state.saldo = r2(Number(state.saldo||0) - v);
+    L.paidCount++;
+    L.nextDate = DB.addMonthsDay(L.nextDate, 1, L.dueDay);
+    state.lancamentos.push({id:uid('lc'), type:'saida', desc, category:'Empréstimo', amount:v, date:todayStr(), purchaseDate:todayStr(), status:'realizado', installments:1, installmentNum:1, groupId:null, cardId:null, receipt:null, trashed:false, applied:true, loanId:L.id});
+    pushMovement('debito', desc, v);
+    logHist('Parcela paga: '+desc+' ('+L.paidCount+'/'+L.installmentsCount+') '+money(v));
+    save(); render(); toast('Parcela paga · '+money(v)+' · faltam '+(L.installmentsCount-L.paidCount));
+  };
+
+  /* ---- Contas a vencer: setas só para meses com contas previstas ---- */
+  DB.billsMonths = function(){
+    const ym0 = todayStr().slice(0,7), set = new Set();
+    allPendingCommitments().filter(l=>l.type!=='entrada' && !l.noDate && l.date && Math.max(0,Number(l.amount)||0)>0).forEach(l=>set.add(ymOf(l.date)));
+    const offs = []; for(let o=1; o<=36; o++) if(set.has(ymAdd(ym0,o))) offs.push(o);
+    return offs;
+  };
+  DB.billsHasNext = () => DB.billsMonths().some(o => o > (DB.billsOffset||0));
+  DB.billsStep = function(delta){
+    const cur = DB.billsOffset||0, offs = DB.billsMonths();
+    if(delta > 0){ const nx = offs.find(o=>o>cur); if(nx!=null) DB.billsOffset = nx; }
+    else { const ant = offs.filter(o=>o<cur).pop(); DB.billsOffset = ant!=null ? ant : 0; }
+    render();
   };
 })();
 </script>
