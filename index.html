@@ -1526,7 +1526,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='03-DEC-EMPRESTIMOS-1';
+DB.currentVersion='05-DEC-EMPRESTIMOS-2';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -2945,26 +2945,39 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
   };
 
   /* ---- tela do empréstimo ---- */
+  DB.loanCardHTML = function(L, which){
+    const main = which==='main', falta = L.installmentsCount - L.paidCount, v = DB.loanValueAt(L, L.paidCount);
+    const pagar = main ? 'DB.payMainLoan()' : 'DB.payExtraLoan(\''+which+'\')';
+    return '<div class="card"><h3>'+esc(L.name||'Empréstimo')+'</h3>'
+      + '<div class="row"><span>Parcelas pagas</span><b>'+L.paidCount+' de '+L.installmentsCount+'</b></div>'
+      + '<div class="row"><span>Faltam</span><b>'+Math.max(0,falta)+'</b></div>'
+      + '<div class="row"><span>Parcela atual</span><b>'+(v>0?fmt(v):'— (edite e informe o valor)')+'</b></div>'
+      + '<div class="row"><span>Próxima parcela</span><b>'+(falta>0 && L.nextDate?fmtDate(L.nextDate):'—')+'</b></div>'
+      + '<div class="row"><span>Ainda a pagar</span><b>'+fmt(DB.loanRemainingOf(L))+'</b></div>'
+      + '<div style="display:flex;gap:8px;margin-top:10px">'
+      + (falta>0 ? '<button class="btn" style="flex:1" onclick="'+pagar+'">Pagar parcela'+(v>0?' ('+fmt(v)+')':'')+'</button>' : '<b style="flex:1;align-self:center">✅ Quitado</b>')
+      + '<button class="btn outline" onclick="DB.openLoanForm(\''+which+'\')">✏️ Editar</button></div></div>';
+  };
+  DB.payMainLoan = function(){
+    const L = state.loan;
+    if(L.paidCount >= L.installmentsCount){ toast('Este empréstimo já está quitado.'); return; }
+    const v = Number(L.installmentValue||0);
+    if(!(v>0)){ toast('Toque em Editar e informe o valor da parcela.'); return; }
+    if(!confirm('Pagar a parcela '+(L.paidCount+1)+' de '+L.installmentsCount+' de "'+(L.name||'Empréstimo')+'"?\n\nIsso desconta '+money(v)+' do saldo (hoje: '+money(state.saldo)+').')) return;
+    const prev = L.nextDate;
+    payLoanInstallment();
+    if(prev){ state.loan.nextDate = DB.addMonthsDay(prev, 1, Number(state.loan.dueDay) || Number(prev.slice(8,10))); save(); render(); }
+  };
   DB.extraLoansHTML = function(){
-    return (state.extraLoans||[]).map(L => {
-      const falta = L.installmentsCount - L.paidCount, v = DB.loanValueAt(L, L.paidCount), cfg = v>0 || falta<=0;
-      return '<div class="card"><h3>'+esc(L.name||'Empréstimo')+'</h3>'
-        + '<div class="row"><span>Parcelas pagas</span><b>'+L.paidCount+' de '+L.installmentsCount+'</b></div>'
-        + '<div class="row"><span>Faltam</span><b>'+Math.max(0,falta)+'</b></div>'
-        + '<div class="row"><span>Parcela atual</span><b>'+(v>0?fmt(v):'— (edite e informe o valor)')+'</b></div>'
-        + '<div class="row"><span>Próxima parcela</span><b>'+(L.nextDate?fmtDate(L.nextDate):'—')+'</b></div>'
-        + '<div class="row"><span>Ainda a pagar</span><b>'+fmt(DB.loanRemainingOf(L))+'</b></div>'
-        + '<div style="display:flex;gap:8px;margin-top:10px">'
-        + (falta>0 ? '<button class="btn" style="flex:1" '+(cfg?'':'')+' onclick="DB.payExtraLoan(\''+L.id+'\')">Pagar parcela'+(v>0?' ('+fmt(v)+')':'')+'</button>' : '<b style="flex:1;align-self:center">✅ Quitado</b>')
-        + '<button class="btn outline" onclick="DB.openLoanForm(\''+L.id+'\')">✏️ Editar</button></div></div>';
-    }).join('') + '<div class="card"><button class="btn outline block" onclick="DB.newLoan()">+ Novo empréstimo</button></div>';
+    return (state.extraLoans||[]).map(L => DB.loanCardHTML(L, L.id)).join('')
+      + '<div class="card"><button class="btn outline block" onclick="DB.newLoan()">+ Novo empréstimo</button></div>';
   };
   const empAntes = renderEmprestimo;
   renderEmprestimo = function(){
     let h = empAntes.apply(this, arguments);
     const marker = '<div class="card"><h3>Dívidas</h3>', k = h.indexOf(marker);
     const editMain = '<button class="btn small outline" style="margin-top:10px" onclick="DB.openLoanForm(\'main\')">✏️ Editar empréstimo</button>';
-    if(k >= 0){ let head = h.slice(0,k), tail = h.slice(k); head = head.replace(/<\/div>\s*$/, editMain+'</div>\n  '); return head + DB.extraLoansHTML() + tail; }
+    if(k >= 0){ let head = h.slice(0,k); const tail = h.slice(k), s = head.indexOf('<div class="card"><h3>Empréstimo</h3>'); head = s>=0 ? head.slice(0,s) + DB.loanCardHTML(state.loan, 'main') : head.replace(/<\/div>\s*$/, editMain+'</div>\n  '); return head + DB.extraLoansHTML() + tail; }
     return h + DB.extraLoansHTML();
   };
 
