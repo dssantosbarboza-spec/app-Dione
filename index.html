@@ -1526,7 +1526,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='05-DEC-EMPRESTIMOS-2';
+DB.currentVersion='09-DEC-PROJETADO-EXTRATO-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3060,6 +3060,165 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     if(delta > 0){ const nx = offs.find(o=>o>cur); if(nx!=null) DB.billsOffset = nx; }
     else { const ant = offs.filter(o=>o<cur).pop(); DB.billsOffset = ant!=null ? ant : 0; }
     render();
+  };
+})();
+</script>
+<script>
+/* ===== Saldo projetado dia a dia + Extrato do caixa (estilo banco) ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const r2 = n => Math.round(Number(n||0)*100)/100;
+  const norm = s => DB.norm(String(s==null?'':s));
+  const mask = () => !!DB.hidden;
+  const din = v => mask() ? '••••••' : DB.rawMoney(v);
+  const dsig = v => mask() ? '••••••' : (v<0?'−':'+')+DB.rawMoney(Math.abs(v));
+  const addDays = (ds, n) => { const p = ds.split('-').map(Number), d = new Date(p[0], p[1]-1, p[2]+n); return localDateStr(d); };
+  const dia = ds => { const d = new Date(ds+'T00:00:00'); return d.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.','')+' '+ds.slice(8,10)+'/'+ds.slice(5,7); };
+  const EXEMPT = /\b13(?!\d)|d[eé]cimo|f[eé]rias|b[oô]nus|\bplr\b/i;
+
+  /* ================= SALDO PROJETADO ================= */
+  DB.projDays = 60;
+  DB.projectionData = function(N){
+    const hoje = todayStr(), fim = addDays(hoje, N);
+    let pend = Number(state.pendingSalaryDeduction||0);
+    const todas = allPendingCommitments();
+    const semData = todas.filter(x=>x.noDate || !x.date);
+    const itens = todas.filter(x=>!x.noDate && x.date).map(x=>Object.assign({}, x, {d: x.date<hoje ? hoje : x.date, atrasada: x.date<hoje}))
+      .filter(x=>x.d<=fim).sort((a,b)=>a.d.localeCompare(b.d) || (a.type==='entrada'?0:1)-(b.type==='entrada'?0:1));
+    const porDia = {}; itens.forEach(x => (porDia[x.d] = porDia[x.d] || []).push(x));
+    let saldo = r2(state.saldo||0); const dias = [];
+    let min = {v: saldo, d: hoje}, primeiroNeg = null, entra = 0, sai = 0;
+    for(let i=0;i<=N;i++){
+      const d = addDays(hoje, i), eventos = [];
+      (porDia[d]||[]).forEach(x => {
+        let signed, nota = '';
+        if(x.type==='entrada'){
+          const l = x.ref ? state.lancamentos.find(z=>z.id===x.ref) : null; let credito = x.amount;
+          if(l && l.category==='Salário' && !l.noVale && !EXEMPT.test(l.desc||'') && pend>0){ const cons = Math.min(x.amount, pend); credito = r2(x.amount-cons); pend = r2(pend-cons); nota = 'vale descontado '+DB.rawMoney(cons); }
+          if(l && l.category==='Vale') pend = r2(pend + x.amount);
+          signed = credito; entra += credito;
+        } else { signed = -x.amount; sai += x.amount; }
+        saldo = r2(saldo + signed);
+        eventos.push({desc:x.desc, signed, atrasada:x.atrasada, nota, tipo:x.type});
+      });
+      dias.push({date:d, saldo, eventos});
+      if(saldo < min.v){ min = {v:saldo, d}; }
+      if(saldo < 0 && !primeiroNeg) primeiroNeg = {d, v:saldo};
+    }
+    return {hoje, fim, N, dias, final:saldo, min, primeiroNeg, entra:r2(entra), sai:r2(sai), semData:{n:semData.length, total:r2(semData.reduce((s,x)=>s+(x.type==='entrada'?0:x.amount),0))}};
+  };
+  DB.setProjDays = function(n){ DB.projDays = n; render(); };
+  DB.projChart = function(p){
+    const W=320, H=150, pad=14, vals = p.dias.map(x=>x.saldo).concat([0]);
+    let mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals); if(mx===mn){ mx += 1; mn -= 1; }
+    const X = i => pad + i*(W-2*pad)/Math.max(1,p.dias.length-1), Y = v => pad + (mx-v)*(H-2*pad)/(mx-mn);
+    const pts = p.dias.map((x,i)=>X(i).toFixed(1)+','+Y(x.saldo).toFixed(1)).join(' ');
+    const neg = p.dias.map((x,i)=> x.saldo<0 ? '<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(x.saldo).toFixed(1)+'" r="2.4" fill="#b3261e"/>' : '').join('');
+    return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Gráfico do saldo projetado">'
+      + '<line x1="'+pad+'" x2="'+(W-pad)+'" y1="'+Y(0).toFixed(1)+'" y2="'+Y(0).toFixed(1)+'" stroke="#9a9a9a" stroke-dasharray="4 3" stroke-width="1"/>'
+      + '<text x="'+pad+'" y="'+(Y(0)-3).toFixed(1)+'" font-size="9" fill="#8a8a8a">R$ 0</text>'
+      + '<polyline fill="none" stroke="#1f6f5b" stroke-width="2" stroke-linejoin="round" points="'+pts+'"/>'+neg+'</svg>';
+  };
+  DB.projHTML = function(){
+    const p = DB.projectionData(DB.projDays), bt = n => '<button class="btn small '+(DB.projDays===n?'':'outline')+'" onclick="DB.setProjDays('+n+')">'+n+' dias</button>';
+    const aviso = p.primeiroNeg
+      ? '<div class="card" style="border:2px solid var(--red,#b3261e)"><b>⚠ O saldo fica negativo a partir de '+esc(dia(p.primeiroNeg.d))+'</b><br><span>No dia, ele chega a '+esc(din(p.primeiroNeg.v))+'. O ponto mais baixo é '+esc(din(p.min.v))+' em '+esc(dia(p.min.d))+'.</span></div>'
+      : '<div class="card"><b>✅ Nenhum dia negativo nos próximos '+p.N+' dias</b><br><span class="muted">Menor saldo: '+esc(din(p.min.v))+' em '+esc(dia(p.min.d))+'.</span></div>';
+    const comEventos = p.dias.filter(x=>x.eventos.length);
+    return '<div class="card"><h3>Saldo projetado</h3><p class="muted" style="font-size:12.5px">Parte do saldo de hoje e aplica tudo que está <b>previsto</b>: contas, parcelas, empréstimos, dívidas e entradas previstas. Não prevê o que você ainda não lançou.</p>'
+      + '<div style="display:flex;gap:6px;margin:8px 0">'+bt(30)+bt(60)+bt(90)+'</div>'
+      + '<div class="row"><span>Saldo hoje</span><b>'+esc(din(state.saldo))+'</b></div>'
+      + '<div class="row"><span>Entradas previstas</span><b style="color:var(--green,#1f6f5b)">'+esc(din(p.entra))+'</b></div>'
+      + '<div class="row"><span>Saídas previstas</span><b style="color:var(--red,#b3261e)">'+esc(din(p.sai))+'</b></div>'
+      + '<div class="row"><span>Saldo em '+esc(dia(p.fim))+'</span><b>'+esc(din(p.final))+'</b></div></div>'
+      + aviso
+      + (mask() ? '<div class="card"><p class="muted">Valores ocultos. Use “Mostrar valores” para ver o gráfico.</p></div>' : '<div class="card"><h3>Dia a dia</h3>'+DB.projChart(p)+'</div>')
+      + (p.semData.n ? '<div class="card"><p class="muted">'+p.semData.n+' item(ns) sem data de vencimento ('+esc(din(p.semData.total))+') não entram na projeção.</p></div>' : '')
+      + '<div class="card"><h3>Dias com movimento</h3>'
+      + (comEventos.length ? comEventos.map(x =>
+          '<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><b>'+esc(dia(x.date))+(x.date===p.hoje?' · hoje':'')+'</b>'
+          + x.eventos.map(e=>'<div style="display:flex;justify-content:space-between;gap:8px"><small>'+esc(e.desc)+(e.atrasada?' (atrasada)':'')+(e.nota?' · '+esc(e.nota):'')+'</small><small style="color:'+(e.signed<0?'#b3261e':'#1f6f5b')+'">'+esc(dsig(e.signed))+'</small></div>').join('')
+          + '</div><div style="text-align:right;min-width:92px"><small class="muted">saldo</small><br><b style="color:'+(x.saldo<0?'#b3261e':'inherit')+'">'+esc(din(x.saldo))+'</b></div></div>').join('')
+        : '<p class="muted">Nada previsto neste período.</p>')
+      + '</div>';
+  };
+
+  /* ================= EXTRATO DO CAIXA ================= */
+  DB.ext = {periodo:'mes', tipo:'todos', q:'', limit:100};
+  DB.setExt = function(k, v){ DB.ext[k] = v; if(k!=='limit') DB.ext.limit = 100; render(); };
+  DB.extRows = function(){
+    const mv = (state.movements||[]).map((m,i)=>({m, i, ts:String(m.ts), d:localDateStr(new Date(m.ts)), signed:(m.type==='credito'?1:-1)*Number(m.amount||0), est:/^Estorno:/i.test(m.desc||'')}))
+      .sort((a,b)=>b.ts.localeCompare(a.ts) || a.i-b.i);
+    let run = r2(state.saldo||0); mv.forEach(x=>{ x.depois = run; run = r2(run - x.signed); x.antes = run; });
+    const hoje = todayStr(), ym = hoje.slice(0,7), p = hoje.slice(0,7).split('-').map(Number), ant = localDateStr(new Date(p[0], p[1]-2, 1)).slice(0,7);
+    const f = DB.ext;
+    let rows = mv.filter(x => f.periodo==='mes' ? x.d.slice(0,7)===ym : f.periodo==='mesant' ? x.d.slice(0,7)===ant : f.periodo==='30d' ? x.d>=addDays(hoje,-30) : f.periodo==='90d' ? x.d>=addDays(hoje,-90) : true);
+    const periodoTodo = rows.slice();
+    if(f.tipo==='entradas') rows = rows.filter(x=>x.signed>0); else if(f.tipo==='saidas') rows = rows.filter(x=>x.signed<0);
+    if(f.q.trim()) rows = rows.filter(x=>norm(x.m.desc).includes(norm(f.q)));
+    return {rows, periodoTodo, filtrado: f.tipo!=='todos' || !!f.q.trim()};
+  };
+  DB.extTotals = function(rows){
+    let entrou = 0, saiu = 0;
+    rows.forEach(x => { if(x.signed>0){ if(x.est) saiu -= x.signed; else entrou += x.signed; } else { if(x.est) entrou += x.signed; else saiu -= x.signed; } });
+    return {entrou:r2(entrou), saiu:r2(saiu), variacao:r2(entrou-saiu)};
+  };
+  DB.extHTML = function(){
+    const f = DB.ext, d = DB.extRows(), rows = d.rows, tot = DB.extTotals(rows), hora = ts => new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    const opt = (v,l,cur) => '<option value="'+v+'"'+(cur===v?' selected':'')+'>'+l+'</option>';
+    const visiveis = rows.slice(0, f.limit); let html = '', diaAtual = '';
+    visiveis.forEach(x => {
+      if(x.d !== diaAtual){ diaAtual = x.d; html += '<div style="margin:12px 0 4px;font-weight:700;font-size:13px">'+esc(dia(x.d))+'/'+x.d.slice(0,4)+'</div>'; }
+      html += '<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="'+(x.est?'font-style:italic;opacity:.8':'')+'">'+esc(x.m.desc||'')+'</div><small class="muted">'+hora(x.ts)+' · saldo após '+esc(din(x.depois))+'</small></div>'
+        + '<b style="color:'+(x.signed<0?'#b3261e':'#1f6f5b')+';white-space:nowrap">'+esc(dsig(x.signed))+'</b></div>';
+    });
+    const resumo = !d.filtrado && rows.length
+      ? '<div class="row"><span>Saldo no início do período</span><b>'+esc(din(rows[rows.length-1].antes))+'</b></div><div class="row"><span>Saldo no fim do período</span><b>'+esc(din(rows[0].depois))+'</b></div>' : '';
+    return '<div class="card"><h3>Extrato do caixa</h3><p class="muted" style="font-size:12.5px">Cada baixa, recebimento, pagamento ou estorno que mexeu no saldo, com o saldo logo depois.</p>'
+      + '<label for="db-ext-per">Período</label><select class="db-field" id="db-ext-per" onchange="DB.setExt(\'periodo\',this.value)">'+opt('mes','Este mês',f.periodo)+opt('mesant','Mês passado',f.periodo)+opt('30d','Últimos 30 dias',f.periodo)+opt('90d','Últimos 90 dias',f.periodo)+opt('tudo','Tudo',f.periodo)+'</select>'
+      + '<label for="db-ext-tipo">Tipo</label><select class="db-field" id="db-ext-tipo" onchange="DB.setExt(\'tipo\',this.value)">'+opt('todos','Entradas e saídas',f.tipo)+opt('entradas','Só entradas',f.tipo)+opt('saidas','Só saídas',f.tipo)+'</select>'
+      + '<label for="db-ext-q">Nome</label><input class="db-field" id="db-ext-q" type="search" placeholder="Buscar pelo nome" value="'+esc(f.q)+'" onkeydown="if(event.key===\'Enter\')DB.setExt(\'q\',this.value)" onchange="DB.setExt(\'q\',this.value)">'
+      + '</div>'
+      + '<div class="card"><div class="row"><span>Entrou</span><b style="color:var(--green,#1f6f5b)">'+esc(din(tot.entrou))+'</b></div><div class="row"><span>Saiu</span><b style="color:var(--red,#b3261e)">'+esc(din(tot.saiu))+'</b></div><div class="row"><span>Variação</span><b>'+esc(dsig(tot.variacao))+'</b></div>'+resumo
+      + '<p class="muted" style="font-size:12px;margin:8px 0 0">'+rows.length+' movimento(s)'+(d.filtrado?' (com filtro)':'')+'. Estornos entram descontando do lado que desfazem.</p>'
+      + '<button class="btn outline block" style="margin-top:10px" onclick="DB.exportExt()">⬇ Exportar este extrato (CSV)</button></div>'
+      + '<div class="card">'+(visiveis.length ? html : '<p class="muted">Nenhum movimento neste filtro.</p>')
+      + (rows.length>visiveis.length ? '<button class="btn outline block" style="margin-top:12px" onclick="DB.setExt(\'limit\','+(f.limit+100)+')">Mostrar mais ('+(rows.length-visiveis.length)+' restantes)</button>' : '')+'</div>';
+  };
+  DB.exportExt = function(){
+    const rows = DB.extRows().rows.slice().reverse(), num = v => String(r2(v)).replace('.',',');
+    const linhas = ['Data;Hora;Descrição;Crédito;Débito;Saldo após'].concat(rows.map(x => {
+      const dt = new Date(x.ts), dd = x.d.split('-').reverse().join('/'), hh = dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+      return [dd, hh, '"'+String(x.m.desc||'').replace(/"/g,'""')+'"', x.signed>0?num(x.signed):'', x.signed<0?num(-x.signed):'', num(x.depois)].join(';');
+    }));
+    const blob = new Blob(['\ufeff'+linhas.join('\r\n')], {type:'text/csv;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'extrato-dione-'+todayStr()+'.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    toast('Extrato exportado ('+rows.length+' linhas)');
+  };
+
+  /* ================= TELAS NO MENU + ATALHOS NA TELA INICIAL ================= */
+  const addNav = (id, label, ic, afterId) => { if(NAV.some(n=>n.id===id)) return; const k = NAV.findIndex(n=>n.id===afterId); NAV.splice(k>=0?k+1:NAV.length, 0, {id, label, ic}); };
+  addNav('projetado','Saldo projetado','📈','lancamentos');
+  addNav('extrato','Extrato do caixa','🧾','projetado');
+  const renderAntes = render, TELAS = {projetado:()=>DB.projHTML(), extrato:()=>DB.extHTML()};
+  render = function(){
+    if(!TELAS[currentTab]) return renderAntes.apply(this, arguments);
+    DB.normalize(); buildNav();
+    document.getElementById('headerSub').textContent = (NAV.find(n=>n.id===currentTab)||{}).label || '';
+    document.getElementById('content').innerHTML = TELAS[currentTab]();
+    document.getElementById('fabBtn').style.display = 'none';
+    DB.privacy(); DB.theme();
+  };
+  const homeAntes = renderSituacao;
+  renderSituacao = function(){
+    let h = homeAntes.apply(this, arguments), topo = '';
+    try{
+      const p = DB.projectionData(30);
+      if(p.primeiroNeg) topo = '<div class="card" role="button" style="cursor:pointer;border:2px solid var(--red,#b3261e)" onclick="goTab(\'projetado\')"><b>⚠ Saldo previsto negativo em '+esc(dia(p.primeiroNeg.d))+'</b><br><span class="muted">Chega a '+esc(din(p.primeiroNeg.v))+' se tudo que está previsto for pago. Toque para ver dia a dia.</span></div>';
+    }catch(e){}
+    const base = '<div class="card"><div style="display:flex;gap:8px"><button class="btn outline" style="flex:1" onclick="goTab(\'projetado\')">📈 Saldo projetado</button><button class="btn outline" style="flex:1" onclick="goTab(\'extrato\')">🧾 Extrato do caixa</button></div></div>';
+    return topo + h + base;
   };
 })();
 </script>
