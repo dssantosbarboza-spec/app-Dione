@@ -499,18 +499,12 @@ function renderSituacao(){
     <div class="muted">${DB.monthLabel(ym)}</div>
   </div><div class="card db-home-bills db-bills-${billsSummary.tone}" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openBillsList()" onkeydown="if(event.key==='Enter')DB.openBillsList()"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><h3 style="margin:0">Contas a vencer</h3><span class="db-bills-nav"><button type="button" class="db-bills-arrow" aria-label="Mês anterior" ${(DB.billsOffset||0)>0?'':'disabled'} onclick="event.stopPropagation();DB.billsStep(-1)">‹</button><button type="button" class="db-bills-arrow" aria-label="Próximo mês" ${DB.billsHasNext()?'':'disabled'} onclick="event.stopPropagation();DB.billsStep(1)">›</button></span></div><div class="big">${fmt(billsSummary.total)}</div><div class="muted">${DB.monthLabel(DB.billsViewMonth(ym))} · toque para ver a relação</div></div></div>
   <div class="grid2 db-home-totals">
-    <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('entrada')" onkeydown="if(event.key==='Enter')DB.openMonthList('entrada')"><h3>↙ Entradas do mês</h3><div class="big" style="font-size:19px;color:var(--green)">${fmt(recebidoMes)}</div><div class="muted" style="font-size:11px;margin-top:4px">toque para ver a relação</div></div>
-    <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('saida')" onkeydown="if(event.key==='Enter')DB.openMonthList('saida')"><h3>↗ Saídas do mês</h3><div class="big" style="font-size:19px;color:var(--red)">${fmt(pagoMes)}</div><div class="muted" style="font-size:11px;margin-top:4px">toque para ver a relação</div></div>
+    <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('entrada')" onkeydown="if(event.key==='Enter')DB.openMonthList('entrada')"><h3>↙ Entradas</h3><div class="big" style="color:var(--green)">${fmt(recebidoMes)}</div><div class="muted">do mês ›</div></div>
+    <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('saida')" onkeydown="if(event.key==='Enter')DB.openMonthList('saida')"><h3>↗ Saídas</h3><div class="big" style="color:var(--red)">${fmt(pagoMes)}</div><div class="muted">do mês ›</div></div>
+    <div class="card db-home-spending" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openSpendInfo()" onkeydown="if(event.key==='Enter')DB.openSpendInfo()"><h3>Posso gastar</h3><div class="big" style="color:${podeGastar>=0?'var(--green)':'var(--red)'}">${fmt(podeGastar)}</div><div class="muted">detalhes ›</div></div>
   </div>
   <div class="db-shortcuts db-home-shortcuts"><button onclick="openLancForm()">＋<span>Novo lançamento</span></button><button onclick="goTab('historico')">↶<span>Histórico</span></button><button onclick="goTab('cartoes')">▣<span>Cartões</span></button><button onclick="goTab('agenda')">▦<span>Agenda</span></button><button onclick="goTab('viagens')">✈<span>Viagens</span></button><button onclick="goTab('previsao')">▦<span>Pagamentos</span></button></div>
   <button class="db-home-talk" onclick="DB.openVoice(true)"><span class="db-home-mic">🤖</span><span><b>Fale com a DIdI</b><small>Seu assistente financeiro e pessoal</small></span></button>
-  <div class="card db-home-spending">
-    <h3>Quanto posso gastar</h3>
-    <div class="big" style="color:${podeGastar>=0?'var(--green)':'var(--red)'}">${fmt(podeGastar)}</div>
-    <div class="gaugeWrap"><div class="gaugeTrack"><div class="gaugeFill" style="width:${pct}%"></div></div></div>
-    <div class="muted" style="margin-top:6px">Diferente do saldo disponível: aqui já descontamos compromissos previstos para este mês (mesmo que a data já tenha passado e ainda não tenha sido paga).</div>
-  </div>
-  <div class="card db-home-assets"><h3>Patrimônio total</h3><div class="big" style="font-size:19px">${fmt(patrimonioTotal())}</div><div class="muted">Visão consolidada do patrimônio</div></div>
   <div class="card db-home-cards">
     <h3><span>▣</span> Meus cartões</h3>
     ${state.cards.map(c=>{
@@ -1526,7 +1520,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='09-DEC-PROJETADO-EXTRATO-1';
+DB.currentVersion='12-DEC-INICIO-COMPACTA-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3219,6 +3213,33 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     }catch(e){}
     const base = '<div class="card"><div style="display:flex;gap:8px"><button class="btn outline" style="flex:1" onclick="goTab(\'projetado\')">📈 Saldo projetado</button><button class="btn outline" style="flex:1" onclick="goTab(\'extrato\')">🧾 Extrato do caixa</button></div></div>';
     return topo + h + base;
+  };
+})();
+</script>
+<script>
+/* ===== Tela inicial compacta: Entradas, Saídas e Posso gastar lado a lado ===== */
+(function(){
+  if(!window.DB) return;
+  const st = document.createElement('style');
+  st.textContent = '.db-home-totals{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}'
+    + '.db-home-totals>.card{padding:11px 10px!important;margin:0!important;min-width:0}'
+    + '.db-home-totals>.card h3{font-size:11px!important;margin:0 0 5px!important;letter-spacing:0!important;text-transform:none!important}'
+    + '.db-home-totals>.card .big{font-size:14.5px!important;line-height:1.15;overflow-wrap:anywhere;margin:0!important}'
+    + '.db-home-totals>.card .muted{font-size:10.5px!important;margin-top:3px!important}'
+    + '.db-home-totals>.db-home-spending{background:#fff3d6!important;border:1px solid #ead8a8!important}'
+    + '.db-dark .db-home-totals>.db-home-spending,.dark .db-home-totals>.db-home-spending{background:#4a3d1f!important;border-color:#6b5a2e!important}';
+  document.head.appendChild(st);
+  DB.openSpendInfo = function(){
+    const saldo = Number(state.saldo||0), pode = quantoPodeGastar(), pct = saldo>0 ? Math.max(0, Math.min(100, (pode/saldo)*100)) : 0;
+    const oculto = !!DB.hidden, din = v => oculto ? '••••••' : DB.rawMoney(v);
+    openSheet('Quanto posso gastar',
+      '<div class="big" style="color:'+(pode>=0?'var(--green)':'var(--red)')+'">'+DB.esc(din(pode))+'</div>'
+      + (oculto ? '' : '<div class="gaugeWrap"><div class="gaugeTrack"><div class="gaugeFill" style="width:'+pct+'%"></div></div></div>')
+      + '<div class="row" style="margin-top:12px"><span>Saldo disponível</span><b>'+DB.esc(din(saldo))+'</b></div>'
+      + '<div class="row"><span>Compromissos previstos do mês</span><b>'+DB.esc(din(saldo-pode))+'</b></div>'
+      + '<p class="muted" style="margin-top:10px">Diferente do saldo disponível: aqui já descontamos os compromissos previstos para este mês (mesmo que a data já tenha passado e ainda não tenha sido paga).</p>'
+      + (oculto ? '<p class="muted" style="font-size:12.5px">Valores ocultos. Use “Mostrar valores” na tela inicial para vê-los.</p>' : '')
+      + '<button class="btn block" style="margin-top:12px" onclick="closeSheet()">Fechar</button>');
   };
 })();
 </script>
