@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230F3D3E'/%3E%3Ctext x='50' y='66' font-size='54' text-anchor='middle' fill='%23C9973A' font-family='Georgia'%3ED%3C/text%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230F3D3E'/%3E%3Ctext x='50' y='66' font-size='54' text-anchor='middle' fill='%23C9973A' font-family='Georgia'%3ED%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"></noscript>
 <style>
 :root{
   --bg:#F3F1EA; --panel:#FFFFFF; --ink:#132C2A; --ink-soft:#5B6C69;
@@ -135,6 +135,31 @@ body:not(.db-dark){--bg:#f7f6f1;--ink:#163f3c;--teal:#185b4e;--teal-dark:#174c40
 <style>@media(max-width:480px){header.top{flex-wrap:nowrap;gap:7px;padding:10px}header.top .title{min-width:0;flex:1}header.top .title b{font-size:12px;line-height:1.3}header.top .menuBtn,header.top>.lockBtn{flex-shrink:0}header.top #db-eye{font-size:11px;white-space:nowrap;padding:8px 9px;width:auto;gap:3px}}</style>
 <style>.db-home .db-home-balance{min-height:0;padding:16px 20px!important}.db-home .db-home-balance h3{margin:0 0 7px}.db-home .db-home-balance .big{font-size:28px;margin:0 0 5px}.db-home-balance:after{width:125px;height:125px;top:-30px}.db-weather-single h2{font-size:19px;line-height:1.4}.db-weather-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0}.db-weather-metrics>div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 8px}.db-weather-metrics small{display:block;font-size:11px;color:var(--ink-soft)}.db-weather-metrics strong{display:block;font-size:18px;margin-top:8px}.db-weather-single .muted{font-size:12px;overflow-wrap:anywhere}</style><style>.db-home-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.db-home .db-home-pair .card{min-width:0;min-height:0;margin:0;padding:14px 12px!important;border-radius:14px}.db-home .db-home-pair h3{font-size:12px!important;font-weight:400;margin:0 0 8px;line-height:1.3}.db-home .db-home-pair .big{font-family:Georgia,serif;font-size:clamp(16px,4.6vw,25px)!important;letter-spacing:-.4px;line-height:1.25;overflow-wrap:anywhere;margin:0}.db-home .db-home-pair .muted{font-size:10px;margin-top:8px}.db-home .db-home-bills{background:#fff1dc!important;border:1px solid #ead5b1;color:#96611b}.db-home .db-home-bills h3,.db-home .db-home-bills .muted,.db-home .db-home-bills .big{color:inherit!important}.db-home .db-home-bills.db-bills-up{background:#fbe5df!important;color:#ad442b}.db-home .db-home-bills.db-bills-down{background:#e5f1e9!important;color:#28724f}.db-home .db-home-bills.db-bills-clear{background:#d8f3e1!important;color:#16713c}.db-dark .db-home .db-home-bills{background:#44381f!important;color:#f4d18b}.db-dark .db-home .db-home-bills.db-bills-up{background:#4c2c26!important;color:#ffb6a3}.db-dark .db-home .db-home-bills.db-bills-down{background:#233e31!important;color:#a5dfbb}.db-dark .db-home .db-home-bills.db-bills-clear{background:#16482e!important;color:#9cf0b8}</style></head>
 <body>
+<script>
+/* Rede de segurança: se a tela de senha/app não aparecer em 8 segundos, mostra instruções em vez de tela branca */
+(function(){
+  setTimeout(function(){
+    try{
+      var l = document.getElementById('lockInput'), a = document.getElementById('app');
+      var ok = (l && l.offsetParent !== null) || (a && getComputedStyle(a).display !== 'none');
+      if(ok) return;
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f3d36;color:#fff;font-family:sans-serif;padding:28px;display:flex;flex-direction:column;justify-content:center;gap:14px;text-align:center';
+      d.innerHTML = '<h2 style="margin:0">O Didi está demorando para abrir</h2><p style="margin:0;opacity:.9">Seus dados continuam salvos neste aparelho. Isso costuma ser internet lenta.</p>'
+        + '<button id="dbr1" style="padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700">Tentar de novo</button>'
+        + '<button id="dbr2" style="padding:14px;border:1px solid #fff;border-radius:12px;font-size:16px;background:transparent;color:#fff">Atualizar app (não apaga seus dados)</button>';
+      document.body.appendChild(d);
+      document.getElementById('dbr1').onclick = function(){ location.reload(); };
+      document.getElementById('dbr2').onclick = async function(){
+        try{ if(window.caches){ var ks = await caches.keys(); await Promise.all(ks.map(function(k){ return caches.delete(k); })); } }catch(e){}
+        try{ if(navigator.serviceWorker){ var rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(function(r){ return r.unregister(); })); } }catch(e){}
+        location.replace(location.pathname + '?v=' + Date.now());
+      };
+    }catch(e){}
+  }, 8000);
+})();
+</script>
+
 
 <div id="lockScreen">
   <div class="lockCard">
@@ -749,13 +774,16 @@ function renderCartoes(){
     ensureInvoices(c);
     const faturaAberta = activeLanc().filter(l=>l.cardId===c.id && !l.applied).reduce((s,l)=>s+Number(l.amount||0),0);
     const faturaTotal = activeLanc().filter(l=>l.cardId===c.id).reduce((s,l)=>s+Number(l.amount||0),0);
-    const limiteDisponivel = c.limit!=null ? Math.max(0, c.limit - faturaAberta) : null;
+    const limiteDisponivel = c.limit!=null ? Math.round((c.limit - faturaAberta - Number(c.limitOffset||0))*100)/100 : null;
     const parcelas = activeLanc().filter(l=>l.cardId===c.id && l.installments>1);
     const invoicesSorted = c.invoices.slice().sort((a,b)=>a.month.localeCompare(b.month));
     return `<div class="card">
       <h3>${c.name}</h3>
       ${c.limit?`<div class="row"><span>Limite total</span><b>${fmt(c.limit)}</b></div>
-      <div class="row"><span>Limite disponível</span><b style="color:${limiteDisponivel>0?'var(--green)':'var(--red)'}">${fmt(limiteDisponivel)}</b></div>`:''}
+      <div class="row"><span>Em aberto no app (soma das parcelas)</span><b>${fmt(faturaAberta)}</b></div>
+      ${Number(c.limitOffset||0)?`<div class="row"><span>Ajuste do cartão (juros nas parcelas)</span><b>${Number(c.limitOffset)<0?'−':'+'}${fmt(Math.abs(c.limitOffset))}</b></div><div class="row"><span>Utilizado, conforme o cartão${c.limitSyncAt?' (igualado em '+fmtDate(c.limitSyncAt)+')':''}</span><b>${fmt(faturaAberta+Number(c.limitOffset))}</b></div>`:''}
+      <div class="row"><span>${limiteDisponivel<0?'Limite excedido em':'Limite disponível'}</span><b style="color:${limiteDisponivel>0?'var(--green)':'var(--red)'}">${fmt(Math.abs(limiteDisponivel))}</b></div>
+      <button class="btn small outline" style="margin-top:8px" onclick="DB.openLimitSync('${c.id}')">🔄 Igualar ao app do cartão</button>`:''}
       ${c.dueDay?`<div class="row"><span>Vencimento</span><b>Dia ${c.dueDay}</b></div>`:''}
       ${c.closingDay?`<div class="row"><span>Fechamento da fatura</span><b>Dia ${c.closingDay}</b></div>`:''}
       ${c.bestDay?`<div class="row"><span>Melhor dia de compra</span><b>Dia ${c.bestDay}</b></div>`:''}
@@ -838,7 +866,7 @@ function openCardForm(id){
   const it = id? state.cards.find(c=>c.id===id) : {name:'',limit:'',dueDay:'',closingDay:'',bestDay:''};
   openSheet(`${id?'Editar':'Novo'} cartão`, `
     <label class="f">Nome</label><input class="f" id="f_name" value="${it.name}">
-    <label class="f">Limite (R$, opcional)</label><input class="f" id="f_limit" type="text" inputmode="decimal" value="${it.limit||''}">
+    <label class="f">Limite TOTAL atual do cartão (R$, opcional)</label><input class="f" id="f_limit" type="text" inputmode="decimal" value="${it.limit?String(it.limit).replace('.',','):''}"><div class="muted" style="font-size:12px;margin:-6px 0 10px">Digite o limite total que o cartão tem agora, por exemplo 653,96. Não digite só o valor do aumento.</div>
     <label class="f">Dia de vencimento da fatura</label><input class="f" id="f_due" type="text" inputmode="decimal" min="1" max="31" value="${it.dueDay||''}">
     <label class="f">Dia de fechamento (quando "vira" a fatura)</label><input class="f" id="f_closing" type="text" inputmode="decimal" min="1" max="31" value="${it.closingDay||''}">
     <div class="muted">Compras feitas no dia do fechamento ou depois já entram automaticamente na fatura do mês seguinte.</div>
@@ -853,7 +881,7 @@ function saveCard(id){
   if(!name){ toast("Informe o nome"); return; }
   const data = {
     name,
-    limit:parseFloat(document.getElementById('f_limit').value)||null,
+    limit:(DB.parseAmount(document.getElementById('f_limit').value)||null),
     dueDay:parseInt(document.getElementById('f_due').value)||null,
     closingDay:parseInt(document.getElementById('f_closing').value)||null,
     bestDay:parseInt(document.getElementById('f_best').value)||null,
@@ -1520,7 +1548,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='12-DEC-INICIO-COMPACTA-1';
+DB.currentVersion='21-DEC-ABERTURA-CARTAO-2';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3240,6 +3268,53 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
       + '<p class="muted" style="margin-top:10px">Diferente do saldo disponível: aqui já descontamos os compromissos previstos para este mês (mesmo que a data já tenha passado e ainda não tenha sido paga).</p>'
       + (oculto ? '<p class="muted" style="font-size:12.5px">Valores ocultos. Use “Mostrar valores” na tela inicial para vê-los.</p>' : '')
       + '<button class="btn block" style="margin-top:12px" onclick="closeSheet()">Fechar</button>');
+  };
+})();
+</script>
+<script>
+/* ===== Cartão: igualar o limite ao que o app do cartão mostra ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s)), r2 = n => Math.round(Number(n||0)*100)/100;
+  const ptbr = v => String(r2(v)).replace('.',',');
+  const emAberto = id => r2(state.lancamentos.filter(l=>l.cardId===id && !l.trashed && !l.applied).reduce((s,l)=>s+Number(l.amount||0),0));
+  DB.openLimitSync = function(id){
+    const c = cardById(id); if(!c) return;
+    const disp = c.limit!=null ? r2(c.limit - emAberto(id) - Number(c.limitOffset||0)) : '';
+    openSheet('Igualar ao app do cartão — '+c.name,
+      '<p>Abra o app do cartão e digite o que ele mostra hoje. O Didi guarda a diferença (juros que vêm dentro das parcelas) e passa a mostrar o mesmo limite disponível.</p>'
+      + '<label for="db-ls-total">Limite total (R$)</label><input class="db-field" id="db-ls-total" inputmode="decimal" value="'+esc(c.limit!=null?ptbr(c.limit):'')+'">'
+      + '<label for="db-ls-disp">Limite disponível agora (R$)</label><input class="db-field" id="db-ls-disp" inputmode="decimal" value="'+esc(disp!==''?ptbr(disp):'')+'">'
+      + '<p class="muted" style="font-size:12.5px">Quando você pagar parcelas ou o cartão mudar o limite, repita este passo para voltar a bater.</p>'
+      + '<p id="db-ls-msg" class="muted" style="color:var(--red,#b3261e);min-height:1.2em"></p>'
+      + '<button class="btn block" onclick="DB.saveLimitSync(\''+id+'\')">Salvar</button><button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.saveLimitSync = function(id){
+    const c = cardById(id); if(!c) return;
+    const tt = document.getElementById('db-ls-total').value, dd = document.getElementById('db-ls-disp').value, msg = document.getElementById('db-ls-msg');
+    const total = DB.parseAmount(tt), disp = DB.parseAmount(dd);
+    if(!(total>0)){ msg.textContent = 'Informe o limite total.'; return; }
+    if(String(dd).trim()==='' || isNaN(disp)){ msg.textContent = 'Informe o limite disponível mostrado pelo cartão.'; return; }
+    snapshot();
+    c.limit = total; c.limitOffset = r2((total - disp) - emAberto(id)); c.limitSyncAt = todayStr();
+    logHist('Limite igualado ao cartão: '+c.name+' (total '+DB.rawMoney(total)+', disponível '+DB.rawMoney(disp)+')');
+    save(); closeSheet(); render(); toast('Limite igualado: disponível '+DB.rawMoney(disp));
+  };
+})();
+</script>
+<script>
+/* ===== Cartão "Nubank Bussines": criado uma vez (limite 500, vence dia 12, melhor dia de compra 5) ===== */
+(function(){
+  if(!window.DB) return;
+  const antes = DB.normalize;
+  DB.normalize = function(){
+    const r = antes.apply(this, arguments);
+    if(!state.cardNubankBussinesSeed && Array.isArray(state.cards)){
+      state.cardNubankBussinesSeed = true;
+      const ja = state.cards.some(x => /nubank\s*bus+i?ness/i.test(String(x.name||'')));
+      if(!ja) state.cards.push({id:uid('card'), name:'Cartão de Crédito Nubank Bussines', limit:500, dueDay:12, bestDay:5, closingDay:5, invoices:[]});
+    }
+    return r;
   };
 })();
 </script>
