@@ -1430,7 +1430,7 @@ DB.fetchJSON=async url=>{const ctl=new AbortController(),timer=setTimeout(()=>ct
 DB.fxUpdate=async()=>{try{const r=await DB.fetchJSON('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,BRL');if(!(r.rates?.BRL>0&&r.rates?.USD>0))throw Error();DB.fx={eur:r.rates.BRL,usd:r.rates.BRL/r.rates.USD,date:r.date,at:new Date().toISOString()};localStorage.setItem('dbFx',JSON.stringify(DB.fx));render();return DB.fx}catch(e){toast('Câmbio indisponível. Exibindo último dado salvo, se houver.');return null}};
 DB.fxHTML=()=>`<div class="card"><h3>Dólar e euro em reais</h3>${DB.fx?`<div class="grid2"><div><span>US$ 1</span><b>${fmt(DB.fx.usd)}</b></div><div><span>€ 1</span><b>${fmt(DB.fx.eur)}</b></div></div><p class="muted">Taxa de referência · ${DB.esc(DB.fx.date)} · consultada em ${new Date(DB.fx.at).toLocaleString('pt-BR')}. Frankfurter. Não é cotação de turismo em tempo real.</p>`:'<p>Toque em atualizar para consultar as cotações.</p>'}<button class="btn outline" onclick="DB.fxUpdate()">Atualizar cotações</button></div>`;
 DB.weatherCode=c=>c===0?'Céu limpo':c<=3?'Sol entre nuvens':c<=48?'Neblina':c>=95?'Trovoadas':c>=71&&c<=77?'Neve':'Chuva';
-DB.weatherUpdate=async function(city,coordinates){try{let loc=coordinates;if(!loc){const g=await DB.fetchJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=pt&name='+encodeURIComponent(city));if(!g.results?.length)throw Error('Cidade não encontrada');if(g.results.length>1){DB.locations=g.results;openSheet('Escolha a cidade',g.results.map((x,i)=>`<button class="btn outline block" style="margin:7px 0" onclick="DB.chooseCity(${i})">${DB.esc(x.name)}, ${DB.esc(x.admin1)}, ${DB.esc(x.country)}</button>`).join(''));return null}loc=g.results[0]}const w=await DB.fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`);if(!w.daily?.time?.length)throw Error('Previsão vazia');DB.weather={...w,place:loc.name||'Minha localização',at:new Date().toISOString()};localStorage.setItem('dbWeather',JSON.stringify(DB.weather));render();return DB.weather}catch(e){toast(e.message||'Não foi possível consultar o tempo');return null}};
+DB.weatherUpdate=async function(city,coordinates){try{let loc=coordinates;if(!loc){const g=await DB.fetchJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=pt&name='+encodeURIComponent(city));if(!g.results?.length)throw Error('Cidade não encontrada');if(g.results.length>1){DB.locations=g.results;openSheet('Escolha a cidade',g.results.map((x,i)=>`<button class="btn outline block" style="margin:7px 0" onclick="DB.chooseCity(${i})">${DB.esc(x.name)}, ${DB.esc(x.admin1)}, ${DB.esc(x.country)}</button>`).join(''));return null}loc=g.results[0]}const w=await DB.fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=precipitation_probability,precipitation,weather_code,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_hours,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7`);if(!w.daily?.time?.length)throw Error('Previsão vazia');DB.weather={...w,place:loc.name||'Minha localização',at:new Date().toISOString()};localStorage.setItem('dbWeather',JSON.stringify(DB.weather));render();return DB.weather}catch(e){toast(e.message||'Não foi possível consultar o tempo');return null}};
 DB.chooseCity=i=>{const loc=DB.locations[i];closeSheet();return DB.weatherUpdate('',loc)};
 DB.locate=function(){if(!navigator.geolocation)return toast('Localização não disponível');navigator.geolocation.getCurrentPosition(p=>DB.weatherUpdate('',{latitude:p.coords.latitude,longitude:p.coords.longitude,name:'Minha localização'}),()=>toast('Localização não autorizada. Digite sua cidade.'))};
 DB.weatherHTML=function(){const w=DB.weather;return `<div class="card"><h3>Tempo do dia e da semana</h3><form class="db-actions" onsubmit="event.preventDefault();DB.weatherUpdate(this.elements.city.value)"><input name="city" aria-label="Cidade" class="f" placeholder="Digite a cidade" required><button class="btn">Buscar</button><button type="button" class="btn outline" onclick="DB.locate()">Minha localização</button></form>${w?`<h2>${DB.esc(w.place)} · ${Math.round(w.current.temperature_2m)}°C</h2><p>${DB.weatherCode(w.current.weather_code)}</p><div class="db-week">${w.daily.time.map((d,i)=>`<div class="db-day">${new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'short',day:'numeric'})}<strong>${Math.round(w.daily.temperature_2m_max[i])}° / ${Math.round(w.daily.temperature_2m_min[i])}°</strong>${DB.weatherCode(w.daily.weather_code[i])}<br>Chuva: ${w.daily.precipitation_probability_max[i]??'—'}%</div>`).join('')}</div><p class="muted">Open-Meteo · consulta ${new Date(w.at).toLocaleString('pt-BR')} · fuso ${DB.esc(w.timezone)}. Dados salvos; atualize para obter nova previsão.</p>`:'<p>Escolha uma cidade para ver os próximos sete dias.</p>'}</div>`};
@@ -1548,7 +1548,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='25-DEC-CARTOES-COMPACTOS-1';
+DB.currentVersion='28-DEC-TEMPO-COMPLETO-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3330,6 +3330,202 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     + '.db-invoice-month[open]>summary::after{transform:rotate(90deg)}'
     + '.db-invoice-month>summary span{margin-left:auto;font-size:13px}';
   document.head.appendChild(st);
+})();
+</script>
+<script>
+/* ===== Previsão do tempo: "Minha leitura" com horário da chuva + chance por hora ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const parte = h => h<6?'madrugada':h<12?'manhã':h<18?'tarde':'noite';
+  const hl = h => { h = ((h%24)+24)%24; return h===0 ? 'meia-noite' : h+'h'; };
+  DB.locNow = w => new Date(Date.now() + Number(w.utc_offset_seconds||0)*1000).toISOString().slice(0,16);
+
+  DB.hourlyURL = (lat, lon) => 'https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m&hourly=precipitation_probability,precipitation,weather_code,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_hours,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7';
+  DB.refreshHourly = async function(){
+    const w = DB.weather; if(!w || w.latitude==null || w.longitude==null) return false;
+    try{
+      const n = await DB.fetchJSON(DB.hourlyURL(w.latitude, w.longitude));
+      if(!n || !n.hourly || !n.daily) return false;
+      DB.weather = Object.assign({}, n, {place:w.place, at:new Date().toISOString()});
+      localStorage.setItem('dbWeather', JSON.stringify(DB.weather));
+      return true;
+    }catch(e){ return false; }
+  };
+  DB.ensureHourly = function(){
+    const w = DB.weather; if(!w || DB._hbusy) return;
+    const velho = !w.at || (Date.now() - new Date(w.at).getTime()) > 90*60000 || !(w.daily && w.daily.sunrise);
+    if(w.hourly && !velho) return;
+    if(Date.now() - (DB._hfail||0) < 60000) return;
+    DB._hbusy = true;
+    DB.refreshHourly().then(ok => { DB._hbusy = false; if(!ok) DB._hfail = Date.now(); else if(currentTab==='tempo') render(); });
+  };
+
+  /* ---- a leitura ---- */
+  DB.weatherReadingFor = function(dateISO){
+    const w = DB.weather; if(!w || !w.hourly || !w.hourly.time) return null;
+    const agora = DB.locNow(w), hoje = agora.slice(0,10), ehHoje = dateISO===hoje, horaAgora = Number(agora.slice(11,13));
+    const amanha = new Date(new Date(hoje+'T12:00:00').getTime()+86400000).toISOString().slice(0,10);
+    const H = w.hourly, it = [];
+    H.time.forEach((t,i) => { if(t.slice(0,10)!==dateISO) return; const h = Number(t.slice(11,13)); if(ehHoje && h<horaAgora) return;
+      it.push({h, p:Number(H.precipitation_probability[i]||0), mm:Number(H.precipitation[i]||0), code:Number(H.weather_code[i]||0)}); });
+    if(!it.length) return null;
+    const pmax = Math.max.apply(null, it.map(x=>x.p)), pico = it.find(x=>x.p===pmax), trov = it.some(x=>x.code>=95 && x.p>=30);
+    const dia = ehHoje ? '' : (dateISO===amanha ? 'amanhã' : new Date(dateISO+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'}));
+    const raining = ehHoje && w.current && Number(w.current.precipitation||0) > 0.2;
+    let texto, ini = null, fim = null;
+    if(pmax < 20){
+      texto = 'não vejo sinal relevante de chuva '+(ehHoje?'pelo resto de hoje':'para '+dia)+'. '
+        + (pmax>0 ? 'A maior chance é de '+pmax+'%, por volta das '+hl(pico.h)+'.' : 'A chance de chuva é praticamente zero.')
+        + ' É uma previsão para a região de '+w.place+', não bairro a bairro.';
+    } else {
+      const thr = Math.max(25, pmax*0.6); let a = it.indexOf(pico), b = a;
+      while(a>0 && it[a-1].p>=thr && it[a-1].h===it[a].h-1) a--;
+      while(b<it.length-1 && it[b+1].p>=thr && it[b+1].h===it[b].h+1) b++;
+      ini = it[a].h; fim = it[b].h+1; const mmH = Math.max.apply(null, it.slice(a,b+1).map(x=>x.mm));
+      const inten = pmax>=40 ? (mmH>=7.6?' forte':(mmH>=2.5?' moderada':'')) : '';
+      const abre = pmax>=80 ? 'há alta chance' : pmax>=60 ? 'há boa chance' : pmax>=40 ? 'existe uma possibilidade' : 'há uma pequena chance';
+      const p = parte(ini);
+      const quando = ehHoje
+        ? (p==='madrugada' ? 'ainda na madrugada' : p==='manhã' ? 'ainda nesta manhã' : p==='tarde' ? 'ainda hoje, à tarde' : (horaAgora>=17 ? 'ainda nesta noite' : 'hoje, à noite'))
+        : dia+', '+(p==='madrugada'?'na madrugada':p==='noite'?'à noite':p==='manhã'?'pela manhã':'à tarde');
+      const janela = (fim-ini<=1) ? 'por volta das '+hl(ini) : 'principalmente entre '+hl(ini)+' e '+hl(fim);
+      const cav = pmax>=80 ? ' A chance é alta para a região, embora a intensidade possa mudar de bairro para bairro.'
+        : pmax>=60 ? ' Ela deve atingir boa parte da região, mas pode variar de bairro para bairro.'
+        : ' Mas não há confirmação de que ela vá atingir todos os bairros.';
+      const outras = it.filter((x,k)=>(k<a||k>b) && x.p>=40); let outra = '';
+      if(outras.length){ const o = outras.reduce((m,x)=>x.p>m.p?x:m, outras[0]); outra = ' Há outra chance ('+o.p+'%) por volta das '+hl(o.h)+'.'; }
+      texto = (raining ? 'já está chovendo agora na região de '+w.place+'. '+abre.charAt(0).toUpperCase()+abre.slice(1) : abre)+' de chuva'+inten+' '+quando+', '+janela+(trov?', com risco de trovoadas':'')+'.'+cav+outra;
+    }
+    return {texto:'Minha leitura: '+texto, pmax, itens:it, ini, fim, trov};
+  };
+  DB.hourBars = function(dateISO){
+    const w = DB.weather; if(!w || !w.hourly) return '';
+    const agora = DB.locNow(w), ehHoje = dateISO===agora.slice(0,10), H = w.hourly;
+    let ini = H.time.findIndex(t => t.slice(0,10)===dateISO && (!ehHoje || t.slice(0,13) >= agora.slice(0,13)));
+    if(ini<0) return '';
+    const fatia = H.time.slice(ini, ini+12).map((t,k)=>({h:Number(t.slice(11,13)), p:Number(H.precipitation_probability[ini+k]||0)}));
+    return '<div style="display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:10px">'
+      + fatia.map(x=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px"><small style="font-size:9.5px">'+x.p+'%</small><i style="display:block;width:100%;height:'+Math.max(3,Math.round(x.p*0.5))+'px;border-radius:3px;background:'+(x.p>=60?'#2e6fd8':x.p>=30?'#6fa8dc':'#b9cde4')+'"></i><small style="font-size:9.5px;opacity:.7">'+x.h+'h</small></div>').join('')+'</div>';
+  };
+  DB.weatherReadingCard = function(){
+    const w = DB.weather; if(!w) return '';
+    DB.ensureHourly();
+    if(!w.hourly) return '<div class="card"><h3>🌦 Minha leitura</h3><p class="muted">Buscando a previsão hora a hora…</p></div>';
+    const alvo = (DB.weatherRequest && DB.weatherRequest.date) ? DB.weatherRequest.date : DB.locNow(w).slice(0,10);
+    const r = DB.weatherReadingFor(alvo);
+    if(!r) return '<div class="card"><h3>🌦 Minha leitura</h3><p class="muted">Sem previsão por hora para essa data (a consulta cobre os próximos 7 dias).</p></div>';
+    const hhmm = new Date(w.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    return '<div class="card"><h3>🌦 Minha leitura</h3><p>'+esc(r.texto.replace(/^Minha leitura:\s*/,'').replace(/^./, ch=>ch.toUpperCase()))+'</p>'+DB.hourBars(alvo)
+      + '<small class="muted" style="display:block;margin-top:6px">Chance de chuva por hora · atualizado às '+hhmm+'</small></div>';
+  };
+  const wh = DB.weatherHTML;
+  DB.weatherHTML = function(){ return DB.weatherReadingCard() + wh.apply(this, arguments); };
+
+  /* ---- a voz da Didi começa pela leitura ---- */
+  const sp = DB.weatherSpeech;
+  DB.weatherSpeech = function(){
+    const w = DB.weather; if(!w) return sp.apply(this, arguments);
+    if(!w.hourly){ DB.ensureHourly(); return sp.apply(this, arguments); }
+    const alvo = (DB.weatherRequest && DB.weatherRequest.date) ? DB.weatherRequest.date : DB.locNow(w).slice(0,10);
+    const r = DB.weatherReadingFor(alvo); if(!r) return sp.apply(this, arguments);
+    const i = w.daily.time.indexOf(alvo);
+    return 'Jhony, em '+w.place+'. '+r.texto+(i>=0 ? ' Mínima de '+Math.round(w.daily.temperature_2m_min[i])+' e máxima de '+Math.round(w.daily.temperature_2m_max[i])+' graus.' : '');
+  };
+})();
+</script>
+<script>
+/* ===== Previsão do tempo COMPLETA: agora, leitura, 24 horas, detalhes do dia, o que levar e 7 dias ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const R = v => (v==null || isNaN(v)) ? '—' : Math.round(Number(v));
+  const N1 = v => (v==null || isNaN(v)) ? '—' : (Math.round(Number(v)*10)/10).toString().replace('.',',');
+  const emoji = c => c===0?'☀️':c===1?'🌤️':c===2?'⛅':c===3?'☁️':(c===45||c===48)?'🌫️':(c>=51&&c<=57)?'🌦️':(c>=61&&c<=67)?'🌧️':((c>=71&&c<=77)||c===85||c===86)?'❄️':(c>=80&&c<=82)?'🌧️':c>=95?'⛈️':'🌡️';
+  const dirv = g => g==null ? '' : ['N','NE','L','SE','S','SO','O','NO'][Math.round(Number(g)/45)%8];
+  const uvNivel = u => u>=11?'extremo':u>=8?'muito alto':u>=6?'alto':u>=3?'moderado':'baixo';
+  const hhmm = t => t ? String(t).slice(11,16) : '—';
+  const sem = (d, curto) => new Date(d+'T12:00:00').toLocaleDateString('pt-BR', curto ? {weekday:'short',day:'2-digit',month:'2-digit'} : {weekday:'long'});
+
+  const controles = '<div class="card" style="padding:10px 14px"><div class="db-actions" style="align-items:center"><b style="flex:1">Voz da previsão</b>'
+    + '<button class="btn small outline" onclick="DB.voicePause()">⏸ Pausar</button><button class="btn small outline" onclick="DB.voiceResume()">▶ Continuar</button><button class="btn small outline" onclick="DB.voiceStop()">⏹ Parar</button></div></div>';
+  const busca = '<div class="card"><h3>Trocar de cidade</h3><form class="db-actions" onsubmit="event.preventDefault();DB.weatherUpdate(this.elements.city.value)"><input name="city" aria-label="Cidade" class="f" placeholder="Digite a cidade" required><button class="btn">Buscar</button><button type="button" class="btn outline" onclick="DB.locate()">Minha localização</button></form></div>';
+
+  DB.weatherRefreshNow = function(){ DB._hfail = 0; toast('Atualizando a previsão…'); DB.refreshHourly().then(ok => { toast(ok ? 'Previsão atualizada' : 'Sem internet agora. Tente de novo.'); render(); }); };
+
+  DB.weatherFull = function(){
+    const w = DB.weather, d = w.daily, cur = w.current || {}, H = w.hourly, agora = DB.locNow(w), hoje = agora.slice(0,10);
+    const i0 = Math.max(0, d.time.indexOf(hoje)), amanha = d.time[i0+1];
+    const rd = DB.weatherReadingFor(hoje), ra = amanha ? DB.weatherReadingFor(amanha) : null;
+    const hora = new Date(w.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    const rajada = cur.wind_gusts_10m!=null && cur.wind_speed_10m!=null && cur.wind_gusts_10m > cur.wind_speed_10m+10 ? ' · rajadas de '+R(cur.wind_gusts_10m) : '';
+    const agoraCard = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>'+esc(w.place)+'</b><button class="btn small outline" onclick="DB.weatherRefreshNow()">🔄 Atualizar</button></div>'
+      + '<div style="display:flex;align-items:center;gap:12px;margin:8px 0"><div style="font-size:46px;line-height:1">'+emoji(cur.weather_code)+'</div><div><div style="font-size:34px;font-weight:800;line-height:1">'+R(cur.temperature_2m)+'°</div><div>'+esc(DB.weatherCode(cur.weather_code))+'</div></div></div>'
+      + '<div class="row"><span>Sensação térmica</span><b>'+R(cur.apparent_temperature)+'°</b></div>'
+      + '<div class="row"><span>Umidade</span><b>'+R(cur.relative_humidity_2m)+'%</b></div>'
+      + '<div class="row"><span>Vento</span><b>'+R(cur.wind_speed_10m)+' km/h '+dirv(cur.wind_direction_10m)+rajada+'</b></div>'
+      + (Number(cur.precipitation||0)>0 ? '<div class="row"><span>Chuva agora</span><b>'+N1(cur.precipitation)+' mm</b></div>' : '')
+      + '<small class="muted">Atualizado às '+hora+' · fonte Open-Meteo</small></div>';
+    const textoHoje = rd ? rd.texto.replace(/^Minha leitura:\s*/,'').replace(/^./, ch=>ch.toUpperCase()) : 'Sem previsão por hora para hoje.';
+    const textoAmanha = ra ? ra.texto.replace(/^Minha leitura:\s*/,'').replace(/^./, ch=>ch.toUpperCase()) : '';
+    const leitura = '<div class="card"><h3>🌦 Minha leitura</h3><p>'+esc(textoHoje)+'</p>'+(textoAmanha?'<p style="margin-top:8px"><b>Amanhã:</b> '+esc(textoAmanha)+'</p>':'')+DB.hourBars(hoje)
+      + '<small class="muted" style="display:block;margin-top:6px">Chance de chuva por hora nas próximas 12 horas</small></div>';
+    // próximas 24 horas
+    const iH = H.time.findIndex(t => t.slice(0,13) >= agora.slice(0,13)); let hs = '';
+    if(iH>=0){
+      const cols = H.time.slice(iH, iH+24).map((t,k) => { const j = iH+k, p = Number(H.precipitation_probability[j]||0);
+        return '<div style="min-width:54px;text-align:center"><b>'+Number(t.slice(11,13))+'h</b><div style="font-size:20px">'+emoji(H.weather_code[j])+'</div><div>'+R(H.temperature_2m[j])+'°</div><small style="color:'+(p>=40?'#2e6fd8':'inherit')+';opacity:'+(p>=20?1:.6)+'">💧'+p+'%</small></div>'; }).join('');
+      hs = '<div class="card"><h3>Próximas 24 horas</h3><div style="display:flex;gap:8px;overflow-x:auto;padding:4px 0">'+cols+'</div></div>';
+    }
+    // detalhes de hoje
+    const g = k => d[k] ? d[k][i0] : null, uv = g('uv_index_max');
+    const detalhes = '<div class="card"><h3>Hoje em detalhes</h3>'
+      + '<div class="row"><span>Mínima / máxima</span><b>'+R(g('temperature_2m_min'))+'° / '+R(g('temperature_2m_max'))+'°</b></div>'
+      + '<div class="row"><span>Sensação (mín. / máx.)</span><b>'+R(g('apparent_temperature_min'))+'° / '+R(g('apparent_temperature_max'))+'°</b></div>'
+      + '<div class="row"><span>Chance de chuva (máx.)</span><b>'+R(g('precipitation_probability_max'))+'%</b></div>'
+      + '<div class="row"><span>Chuva prevista no dia</span><b>'+N1(g('precipitation_sum'))+' mm · '+R(g('precipitation_hours'))+' h com chuva</b></div>'
+      + '<div class="row"><span>Vento máx. / rajadas</span><b>'+R(g('wind_speed_10m_max'))+' / '+R(g('wind_gusts_10m_max'))+' km/h</b></div>'
+      + '<div class="row"><span>Índice UV máximo</span><b>'+(uv==null?'—':N1(uv)+' ('+uvNivel(uv)+')')+'</b></div>'
+      + '<div class="row"><span>Nascer / pôr do sol</span><b>'+hhmm(g('sunrise'))+' / '+hhmm(g('sunset'))+'</b></div></div>';
+    // o que levar
+    const tips = [], pmax = Number(g('precipitation_probability_max')||0), soma = Number(g('precipitation_sum')||0), tmax = Number(g('temperature_2m_max')), tmin = Number(g('temperature_2m_min')), amax = Number(g('apparent_temperature_max')), raj = Number(g('wind_gusts_10m_max')||0);
+    if(rd && (rd.pmax>=40 || soma>=1)) tips.push('☂️ Leve guarda-chuva'+(rd.ini!=null?' — a chuva é mais provável entre '+(rd.ini%24)+'h e '+(rd.fim%24===0?'meia-noite':(rd.fim%24)+'h'):''));
+    else if(pmax>=40 || soma>=1) tips.push('☂️ Leve guarda-chuva: há chance de chuva ao longo do dia');
+    if(uv!=null && uv>=6) tips.push('🧴 UV '+uvNivel(uv)+' ('+N1(uv)+'): use protetor solar e evite o sol forte entre 10h e 16h');
+    else if(uv!=null && uv>=3) tips.push('🧴 UV moderado: protetor solar se ficar muito tempo ao ar livre');
+    if(tmax>=33 || amax>=35) tips.push('🥵 Calor forte: beba bastante água e evite esforço no horário mais quente');
+    if(tmin<=15) tips.push('🧥 Manhã ou noite frescas: leve um agasalho');
+    if(raj>=50) tips.push('💨 Rajadas de até '+R(raj)+' km/h: cuidado com objetos soltos e árvores');
+    if(rd && rd.trov) tips.push('⛈ Risco de trovoadas: evite áreas abertas e árvores isoladas');
+    if(cur.relative_humidity_2m!=null && cur.relative_humidity_2m<30) tips.push('🏜️ Ar seco: hidrate-se e umidifique o ambiente');
+    if(!tips.length) tips.push('✅ Dia sem cuidados especiais');
+    const levar = '<div class="card"><h3>O que levar e cuidados</h3>'+tips.map(t=>'<p style="margin:6px 0">'+esc(t)+'</p>').join('')+'</div>';
+    // 7 dias
+    const dias = '<div class="card"><h3>Próximos 7 dias</h3>'+d.time.map((dt,i) => {
+      const pm = d.precipitation_probability_max ? d.precipitation_probability_max[i] : null;
+      return '<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><b>'+esc(sem(dt,true))+(dt===hoje?' · hoje':'')+'</b><br><small>'+emoji(d.weather_code[i])+' '+esc(DB.weatherCode(d.weather_code[i]))+'</small><br><small class="muted">💧 '+R(pm)+'% · '+N1(d.precipitation_sum?d.precipitation_sum[i]:null)+' mm · vento '+R(d.wind_speed_10m_max?d.wind_speed_10m_max[i]:null)+' km/h</small></div>'
+        + '<div style="text-align:right;white-space:nowrap"><b>'+R(d.temperature_2m_max[i])+'°</b> <span class="muted">/ '+R(d.temperature_2m_min[i])+'°</span></div></div>'; }).join('')
+      + '<small class="muted" style="display:block;margin-top:8px">Previsão para a região de '+esc(w.place)+'. A chuva pode variar de bairro para bairro.</small></div>';
+    return controles + agoraCard + leitura + hs + detalhes + levar + dias + busca;
+  };
+
+  const wh2 = DB.weatherHTML;
+  DB.weatherHTML = function(){
+    const w = DB.weather;
+    if(!w || (DB.weatherRequest && DB.weatherRequest.date)) return wh2.apply(this, arguments);
+    DB.ensureHourly();
+    if(!w.hourly || !w.daily.sunrise) return '<div class="card"><h3>Previsão do tempo</h3><p class="muted">Buscando a previsão completa…</p></div>' + wh2.apply(this, arguments);
+    return DB.weatherFull();
+  };
+
+  const sp2 = DB.weatherSpeech;
+  DB.weatherSpeech = function(){
+    const w = DB.weather;
+    if(!w || !w.hourly || (DB.weatherRequest && DB.weatherRequest.date)) return sp2.apply(this, arguments);
+    const hoje = DB.locNow(w).slice(0,10), i0 = Math.max(0, w.daily.time.indexOf(hoje)), r = DB.weatherReadingFor(hoje), cur = w.current || {};
+    return 'Jhony, em '+w.place+', agora faz '+R(cur.temperature_2m)+' graus'+(cur.apparent_temperature!=null?', sensação de '+R(cur.apparent_temperature):'')+', '+DB.weatherCode(cur.weather_code)+'. '
+      + (r ? r.texto+' ' : '') + 'Hoje, mínima de '+R(w.daily.temperature_2m_min[i0])+' e máxima de '+R(w.daily.temperature_2m_max[i0])+' graus.';
+  };
 })();
 </script>
 </body>
