@@ -1548,7 +1548,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='28-DEC-TEMPO-COMPLETO-1';
+DB.currentVersion='TEMPO-COMPLETO-2';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3346,11 +3346,11 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     const w = DB.weather; if(!w || w.latitude==null || w.longitude==null) return false;
     try{
       const n = await DB.fetchJSON(DB.hourlyURL(w.latitude, w.longitude));
-      if(!n || !n.hourly || !n.daily) return false;
+      if(!n || !n.hourly || !n.daily){ DB._herr = 'a resposta veio sem os dados por hora'; return false; }
       DB.weather = Object.assign({}, n, {place:w.place, at:new Date().toISOString()});
       localStorage.setItem('dbWeather', JSON.stringify(DB.weather));
       return true;
-    }catch(e){ return false; }
+    }catch(e){ DB._herr = String((e && e.message) || e); return false; }
   };
   DB.ensureHourly = function(){
     const w = DB.weather; if(!w || DB._hbusy) return;
@@ -3358,7 +3358,7 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     if(w.hourly && !velho) return;
     if(Date.now() - (DB._hfail||0) < 60000) return;
     DB._hbusy = true;
-    DB.refreshHourly().then(ok => { DB._hbusy = false; if(!ok) DB._hfail = Date.now(); else if(currentTab==='tempo') render(); });
+    DB.refreshHourly().then(ok => { DB._hbusy = false; if(!ok) DB._hfail = Date.now(); if(currentTab==='tempo') render(); });
   };
 
   /* ---- a leitura ---- */
@@ -3514,7 +3514,12 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     const w = DB.weather;
     if(!w || (DB.weatherRequest && DB.weatherRequest.date)) return wh2.apply(this, arguments);
     DB.ensureHourly();
-    if(!w.hourly || !w.daily.sunrise) return '<div class="card"><h3>Previsão do tempo</h3><p class="muted">Buscando a previsão completa…</p></div>' + wh2.apply(this, arguments);
+    if(!w.hourly || !w.daily.sunrise){
+      const falhou = DB._hfail && (Date.now() - DB._hfail) < 300000;
+      return (falhou
+        ? '<div class="card" style="border:2px solid var(--red,#b3261e)"><h3>Previsão completa indisponível agora</h3><p>Não consegui buscar os dados por hora ('+esc(DB._herr||'sem resposta')+'). Confira a internet e toque em tentar de novo.</p><button class="btn block" onclick="DB.weatherRefreshNow()">Tentar de novo</button></div>'
+        : '<div class="card"><h3>Previsão do tempo</h3><p class="muted">Buscando a previsão completa…</p></div>') + wh2.apply(this, arguments);
+    }
     return DB.weatherFull();
   };
 
