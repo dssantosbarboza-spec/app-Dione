@@ -1548,7 +1548,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='TEMPO-COMPLETO-2';
+DB.currentVersion='CARTOES-SETA-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3326,8 +3326,9 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     + '.db-invoice-month{border-top:1px solid rgba(127,127,127,.25);padding:0}'
     + '.db-invoice-month>summary{display:flex!important;justify-content:space-between;align-items:center;gap:8px;padding:11px 2px;cursor:pointer;list-style:none}'
     + '.db-invoice-month>summary::-webkit-details-marker{display:none}'
-    + '.db-invoice-month>summary::after{content:"›";margin-left:8px;font-size:18px;transition:transform .15s}'
-    + '.db-invoice-month[open]>summary::after{transform:rotate(90deg)}'
+    + '.db-invoice-month>summary::after{content:"▾";margin-left:10px;font-size:22px;line-height:1;color:var(--green,#1f6f5b);flex:none}'
+    + '.db-invoice-month[open]>summary::after{content:"▴"}'
+    + '.db-invoice-month[open]>summary{background:rgba(127,127,127,.08);border-radius:10px}'
     + '.db-invoice-month>summary span{margin-left:auto;font-size:13px}';
   document.head.appendChild(st);
 })();
