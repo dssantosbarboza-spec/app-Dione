@@ -528,7 +528,7 @@ function renderSituacao(){
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openMonthList('saida')" onkeydown="if(event.key==='Enter')DB.openMonthList('saida')"><h3>↗ Saídas</h3><div class="big" style="color:var(--red)">${fmt(pagoMes)}</div><div class="muted">do mês ›</div></div>
     <div class="card db-home-spending" role="button" tabindex="0" style="cursor:pointer" onclick="DB.openSpendInfo()" onkeydown="if(event.key==='Enter')DB.openSpendInfo()"><h3>Posso gastar</h3><div class="big" style="color:${podeGastar>=0?'var(--green)':'var(--red)'}">${fmt(podeGastar)}</div><div class="muted">detalhes ›</div></div>
   </div>
-  <div class="db-shortcuts db-home-shortcuts"><button onclick="openLancForm()">＋<span>Novo lançamento</span></button><button onclick="goTab('historico')">↶<span>Histórico</span></button><button onclick="goTab('cartoes')">▣<span>Cartões</span></button><button onclick="goTab('agenda')">▦<span>Agenda</span></button><button onclick="goTab('viagens')">✈<span>Viagens</span></button><button onclick="goTab('previsao')">▦<span>Pagamentos</span></button></div>
+  <div class="db-shortcuts db-home-shortcuts"><button onclick="openLancForm()">＋<span>Novo lançamento</span></button><button onclick="goTab('historico')">↶<span>Histórico</span></button><button onclick="goTab('cartoes')">▣<span>Cartões</span></button><button onclick="goTab('agenda')">▦<span>Agenda</span></button><button onclick="goTab('tempo')">☁︎<span>Previsão do tempo</span></button><button onclick="goTab('previsao')">▦<span>Pagamentos</span></button></div>
   <button class="db-home-talk" onclick="DB.openVoice(true)"><span class="db-home-mic">🤖</span><span><b>Fale com a DIdI</b><small>Seu assistente financeiro e pessoal</small></span></button>
   <div class="card db-home-cards">
     <h3><span>▣</span> Meus cartões</h3>
@@ -1547,7 +1547,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='LIMITE-SIMPLES-1';
+DB.currentVersion='ATALHO-TEMPO-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
