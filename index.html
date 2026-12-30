@@ -774,16 +774,15 @@ function renderCartoes(){
     ensureInvoices(c);
     const faturaAberta = activeLanc().filter(l=>l.cardId===c.id && !l.applied).reduce((s,l)=>s+Number(l.amount||0),0);
     const faturaTotal = activeLanc().filter(l=>l.cardId===c.id).reduce((s,l)=>s+Number(l.amount||0),0);
-    const limiteDisponivel = c.limit!=null ? Math.round((c.limit - faturaAberta - Number(c.limitOffset||0))*100)/100 : null;
+    const limiteDisponivel = c.limit!=null ? Math.round((c.limit - faturaAberta)*100)/100 : null;
     const parcelas = activeLanc().filter(l=>l.cardId===c.id && l.installments>1);
     const invoicesSorted = c.invoices.slice().sort((a,b)=>a.month.localeCompare(b.month));
     return `<div class="card">
       <h3>${c.name}</h3>
       ${c.limit?`<div class="row"><span>Limite total</span><b>${fmt(c.limit)}</b></div>
       <div class="row"><span>Em aberto no app (soma das parcelas)</span><b>${fmt(faturaAberta)}</b></div>
-      ${Number(c.limitOffset||0)?`<div class="row"><span>Ajuste do cartão (juros nas parcelas)</span><b>${Number(c.limitOffset)<0?'−':'+'}${fmt(Math.abs(c.limitOffset))}</b></div><div class="row"><span>Utilizado, conforme o cartão${c.limitSyncAt?' (igualado em '+fmtDate(c.limitSyncAt)+')':''}</span><b>${fmt(faturaAberta+Number(c.limitOffset))}</b></div>`:''}
       <div class="row"><span>${limiteDisponivel<0?'Limite excedido em':'Limite disponível'}</span><b style="color:${limiteDisponivel>0?'var(--green)':'var(--red)'}">${fmt(Math.abs(limiteDisponivel))}</b></div>
-      <button class="btn small outline" style="margin-top:8px" onclick="DB.openLimitSync('${c.id}')">🔄 Igualar ao app do cartão</button>`:''}
+      <button class="btn small outline" style="margin-top:8px" onclick="DB.openLimitUp('${c.id}')">➕ Aumentar limite</button>`:''}
       ${c.dueDay?`<div class="row"><span>Vencimento</span><b>Dia ${c.dueDay}</b></div>`:''}
       ${c.closingDay?`<div class="row"><span>Fechamento da fatura</span><b>Dia ${c.closingDay}</b></div>`:''}
       ${c.bestDay?`<div class="row"><span>Melhor dia de compra</span><b>Dia ${c.bestDay}</b></div>`:''}
@@ -1548,7 +1547,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='CARTOES-SETA-1';
+DB.currentVersion='LIMITE-SIMPLES-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3531,6 +3530,39 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     const hoje = DB.locNow(w).slice(0,10), i0 = Math.max(0, w.daily.time.indexOf(hoje)), r = DB.weatherReadingFor(hoje), cur = w.current || {};
     return 'Jhony, em '+w.place+', agora faz '+R(cur.temperature_2m)+' graus'+(cur.apparent_temperature!=null?', sensação de '+R(cur.apparent_temperature):'')+', '+DB.weatherCode(cur.weather_code)+'. '
       + (r ? r.texto+' ' : '') + 'Hoje, mínima de '+R(w.daily.temperature_2m_min[i0])+' e máxima de '+R(w.daily.temperature_2m_max[i0])+' graus.';
+  };
+})();
+</script>
+<script>
+/* ===== Aumentar limite do cartão: soma o aumento ao limite; disponível = limite − gasto ===== */
+(function(){
+  if(!window.DB) return;
+  const r2 = n => Math.round(Number(n||0)*100)/100;
+  const emAberto = c => activeLanc().filter(l=>l.cardId===c.id && !l.applied).reduce((s,l)=>s+Number(l.amount||0),0);
+  DB.openLimitUp = function(id){
+    const c = state.cards.find(x=>x.id===id); if(!c) return;
+    openSheet('Aumentar limite — '+c.name,
+      '<div class="row"><span>Limite atual</span><b>'+DB.esc(DB.rawMoney(c.limit||0))+'</b></div>'
+      + '<div class="row"><span>Já gasto (em aberto)</span><b>'+DB.esc(DB.rawMoney(emAberto(c)))+'</b></div>'
+      + '<label for="db-lim-add">Valor do aumento (R$)</label><input class="db-field" id="db-lim-add" inputmode="decimal" placeholder="Ex.: 50,00" oninput="DB.limitUpPreview(\''+id+'\')">'
+      + '<p id="db-lim-prev" class="muted" style="margin:8px 0;min-height:1.3em"></p>'
+      + '<button class="btn block" onclick="DB.saveLimitUp(\''+id+'\')">Aumentar limite</button>'
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.limitUpPreview = function(id){
+    const c = state.cards.find(x=>x.id===id), v = DB.parseAmount(document.getElementById('db-lim-add').value)||0, p = document.getElementById('db-lim-prev'); if(!c||!p) return;
+    const novo = r2((c.limit||0)+v), disp = r2(novo - emAberto(c));
+    p.textContent = v>0 ? 'Novo limite: '+DB.rawMoney(novo)+' · disponível: '+DB.rawMoney(disp) : '';
+  };
+  DB.saveLimitUp = function(id){
+    const c = state.cards.find(x=>x.id===id); if(!c) return;
+    const v = DB.parseAmount(document.getElementById('db-lim-add').value)||0;
+    if(!(v>0)){ toast('Informe o valor do aumento.'); return; }
+    snapshot();
+    c.limit = r2((c.limit||0)+v); delete c.limitOffset; delete c.limitSyncAt;
+    logHist('Limite aumentado: '+c.name+' +'+DB.rawMoney(v)+' → '+DB.rawMoney(c.limit));
+    save(); closeSheet(); render();
+    toast('Limite aumentado em '+DB.rawMoney(v)+' · disponível agora '+DB.rawMoney(r2(c.limit-emAberto(c))));
   };
 })();
 </script>
