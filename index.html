@@ -1547,7 +1547,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='AGENDA-CONTAS-2';
+DB.currentVersion='AGENDA-CONTAS-4';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3703,6 +3703,122 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
   renderLancamentos = function(){
     return '<div class="card" style="padding:10px 14px"><button class="btn outline block" onclick="DB.openCalExport()">📅 Exportar todas as contas para o calendário</button></div>' + rl.apply(this, arguments);
   };
+})();
+</script>
+<script>
+/* ===== Agenda: conta do Google que deve receber (padrão dssantosbarboza@gmail.com) ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const calTime = () => localStorage.getItem('dioneCalTime') || '09:00';
+  DB.calEmail = () => { const v = localStorage.getItem('dioneCalEmail'); return v===null ? 'dssantosbarboza@gmail.com' : v; };
+
+  /* link de uma conta: pede a conta certa ao Google */
+  const linkAntes = DB.calLink;
+  DB.calLink = function(x){
+    let u = linkAntes.apply(this, arguments), e = DB.calEmail();
+    if(e) u += '&authuser='+encodeURIComponent(e)+'&src='+encodeURIComponent(e);
+    return u;
+  };
+
+  DB.openCalExport = function(ym){
+    ym = ym || (DB.billsViewMonth ? DB.billsViewMonth(todayStr().slice(0,7)) : todayStr().slice(0,7));
+    const todas = DB.calAll(), mes = DB.calBills(ym), atrasadas = DB.calLate(), email = DB.calEmail();
+    if(!todas.length && !mes.length){ toast('Não há contas previstas.'); return; }
+    const ml = d => DB.monthLabel(String(d).slice(0,7)), padrao = todas.length ? 'todas' : 'mes';
+    const op = (v, html, qtd) => '<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="radio" name="db-cal-escopo" value="'+v+'" '+(padrao===v?'checked':'')+(qtd?'':' disabled')+' style="margin-top:3px"><span>'+html+'</span></label>';
+    openSheet('Exportar para o calendário',
+      op('todas', '<b>Todas as contas previstas</b> ('+todas.length+')'+(todas.length?'<br><small class="muted">de '+esc(ml(todas[0].date))+' até '+esc(ml(todas[todas.length-1].date))+'</small>':''), todas.length)
+      + op('mes', 'Só <b>'+esc(DB.monthLabel(ym))+'</b> ('+mes.length+')', mes.length)
+      + '<label for="db-cal-time">Horário do evento</label><input class="db-field" id="db-cal-time" type="time" value="'+esc(calTime())+'">'
+      + '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="db-cal-a1" checked> Alarme 1 dia antes</label>'
+      + '<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="db-cal-a0" checked> Alarme na hora do evento</label>'
+      + '<label for="db-cal-email">Conta do Google Agenda que deve receber</label><input class="db-field" id="db-cal-email" type="email" inputmode="email" value="'+esc(email)+'" oninput="var t=document.getElementById(\'db-cal-emailtxt\');if(t)t.textContent=this.value||\'a conta que você quer\'">'
+      + (atrasadas ? '<p class="muted" style="font-size:12.5px">'+atrasadas+' conta(s) atrasada(s) não entram: a data já passou.</p>' : '')
+      + '<div class="card" style="background:rgba(255,200,60,.16);padding:10px 12px;margin:10px 0"><b>Ao abrir o arquivo</b><br><small>O Google Agenda vai perguntar em qual agenda salvar. Toque <b>somente</b> em <b id="db-cal-emailtxt">'+esc(email||'a conta que você quer')+'</b>. Nas outras contas, nada é criado.</small></div>'
+      + '<button class="btn block" onclick="DB.saveCalExport(\''+ym+'\')">Baixar arquivo do calendário</button>'
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.saveCalExport = function(ym){
+    const sel = document.querySelector('input[name="db-cal-escopo"]:checked'), escopo = sel ? sel.value : 'mes';
+    const itens = escopo==='todas' ? DB.calAll() : DB.calBills(ym), time = (document.getElementById('db-cal-time').value || '09:00');
+    if(!itens.length){ toast('Não há contas nessa opção.'); return; }
+    const email = (document.getElementById('db-cal-email').value || '').trim();
+    localStorage.setItem('dioneCalTime', time); localStorage.setItem('dioneCalEmail', email);
+    const ics = DB.buildICS(itens, time, {antes:document.getElementById('db-cal-a1').checked, hora:document.getElementById('db-cal-a0').checked});
+    const blob = new Blob([ics], {type:'text/calendar;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = escopo==='todas' ? 'contas-previstas-'+todayStr()+'.ics' : 'contas-'+ym+'.ics';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    closeSheet(); toast('Arquivo baixado ('+itens.length+' contas). No Google Agenda, escolha '+(email||'a conta desejada')+'.');
+  };
+})();
+</script>
+<script>
+/* ===== Ao criar uma conta nova a pagar, pergunta se quer adicionar ao Google Agenda ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const calTime = () => localStorage.getItem('dioneCalTime') || '09:00';
+  DB.calAskOn = () => localStorage.getItem('dioneCalAsk') !== '0';
+  const elegivel = l => !l.trashed && !l.applied && l.type==='saida' && !l.cardId && l.date && String(l.date) >= todayStr() && Number(l.amount)>0;
+  const item = l => ({desc:l.desc, amount:l.amount, date:l.date, category:l.category, ref:l.id});
+
+  DB.calAskNew = function(novos){
+    if(!DB.calAskOn()) return;
+    const itens = novos.filter(elegivel).map(item).sort((a,b)=>String(a.date).localeCompare(String(b.date))); if(!itens.length) return;
+    DB._calAsk = itens;
+    const email = DB.calEmail ? DB.calEmail() : '', fd = DB.fmtDateBR || (d=>d), nao = '<label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="db-cal-nomore"> Não perguntar mais</label>';
+    if(itens.length===1){
+      const x = itens[0];
+      openSheet('Adicionar à agenda?',
+        '<p><b>'+esc(x.desc)+'</b><br>'+esc(DB.rawMoney(x.amount))+' · vence em '+esc(fd(x.date))+'</p>'
+        + '<p class="muted" style="font-size:12.5px">Cria um evento no Google Agenda'+(email?' ('+esc(email)+')':'')+' no dia do vencimento, às '+esc(calTime())+'.</p>'
+        + '<button class="btn block" onclick="DB.calAskYes()">📅 Sim, adicionar ao Google Agenda</button>'
+        + '<button class="btn outline block" style="margin-top:8px" onclick="DB.calAskNo()">Agora não</button>' + nao);
+    } else {
+      openSheet('Adicionar à agenda?',
+        '<p><b>'+itens.length+' contas novas</b><br><small class="muted">de '+esc(fd(itens[0].date))+' até '+esc(fd(itens[itens.length-1].date))+'</small></p>'
+        + '<p class="muted" style="font-size:12.5px">Baixa um arquivo de calendário com todas, com alarmes. Depois toque nele e escolha '+(email?'<b>'+esc(email)+'</b>':'a conta desejada')+' no Google Agenda.</p>'
+        + '<button class="btn block" onclick="DB.calAskFile()">📅 Sim, baixar arquivo com as '+itens.length+'</button>'
+        + '<button class="btn outline block" style="margin-top:8px" onclick="DB.calAskNo()">Agora não</button>' + nao);
+    }
+  };
+  const lembraNao = () => { const k = document.getElementById('db-cal-nomore'); if(k && k.checked){ localStorage.setItem('dioneCalAsk','0'); toast('Certo, não pergunto mais. Para religar: Exportar contas para o calendário.'); } };
+  DB.calAskNo  = function(){ lembraNao(); closeSheet(); };
+  DB.calAskYes = function(){ const x = (DB._calAsk||[])[0]; lembraNao(); if(x) DB.calOpen(x); if(!document.querySelector('.sheetBody a[href]')) closeSheet(); };
+  DB.calAskFile = function(){
+    const itens = DB._calAsk || []; if(!itens.length) return; lembraNao();
+    const ics = DB.buildICS(itens, calTime(), {antes:true, hora:true}), blob = new Blob([ics], {type:'text/calendar;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'contas-novas-'+todayStr()+'.ics'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    closeSheet(); toast('Arquivo baixado ('+itens.length+' contas). Toque nele e escolha a conta no Google Agenda.');
+  };
+
+  /* quem cria contas: formulário e "clonar para o próximo mês" */
+  const wrap = nome => { const f0 = window[nome] || (nome.startsWith('DB.') ? DB[nome.slice(3)] : null); return f0; };
+  const saveAntes = saveLanc;
+  saveLanc = function(){
+    const ids = new Set(state.lancamentos.map(l=>l.id)), r = saveAntes.apply(this, arguments);
+    const novos = state.lancamentos.filter(l=>!ids.has(l.id)); if(novos.length) setTimeout(()=>DB.calAskNew(novos), 600);
+    return r;
+  };
+  const cloneAntes = DB.saveClone;
+  DB.saveClone = function(){
+    const ids = new Set(state.lancamentos.map(l=>l.id)), r = cloneAntes.apply(this, arguments);
+    const novos = state.lancamentos.filter(l=>!ids.has(l.id)); if(novos.length) setTimeout(()=>DB.calAskNew(novos), 600);
+    return r;
+  };
+
+  /* religar/desligar na tela de exportar */
+  const oe = DB.openCalExport;
+  DB.openCalExport = function(){
+    const r = oe.apply(this, arguments), body = document.querySelector('.sheetBody'); if(!body) return r;
+    const lab = document.createElement('label'); lab.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin:10px 0';
+    lab.innerHTML = '<input type="checkbox" id="db-cal-ask" style="margin-top:3px" '+(DB.calAskOn()?'checked':'')+'> <span>Perguntar se quero adicionar à agenda quando eu criar uma conta nova</span>';
+    const btn = [...body.querySelectorAll('button.btn.block')].find(b=>/Baixar arquivo/.test(b.textContent)); if(btn) btn.parentNode.insertBefore(lab, btn); else body.appendChild(lab);
+    return r;
+  };
+  const se = DB.saveCalExport;
+  DB.saveCalExport = function(){ const k = document.getElementById('db-cal-ask'); if(k) localStorage.setItem('dioneCalAsk', k.checked ? '1' : '0'); return se.apply(this, arguments); };
 })();
 </script>
 </body>
