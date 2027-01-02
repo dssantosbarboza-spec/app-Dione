@@ -1547,7 +1547,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='AGENDA-CONTAS-1';
+DB.currentVersion='AGENDA-CONTAS-2';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3656,6 +3656,52 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
       }
     }catch(e){}
     return r;
+  };
+})();
+</script>
+<script>
+/* ===== Exportar TODAS as contas previstas de uma vez para o calendário ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const calTime = () => localStorage.getItem('dioneCalTime') || '09:00';
+  const base = () => allPendingCommitments().filter(l => l.type!=='entrada' && !l.noDate && l.date && Number(l.amount)>0);
+  DB.calAll  = () => base().filter(l => String(l.date) >= todayStr()).sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.desc).localeCompare(String(b.desc)));
+  DB.calLate = () => base().filter(l => String(l.date) < todayStr()).length;
+
+  DB.openCalExport = function(ym){
+    ym = ym || (DB.billsViewMonth ? DB.billsViewMonth(todayStr().slice(0,7)) : todayStr().slice(0,7));
+    const todas = DB.calAll(), mes = DB.calBills(ym), atrasadas = DB.calLate();
+    if(!todas.length && !mes.length){ toast('Não há contas previstas.'); return; }
+    const ml = d => DB.monthLabel(String(d).slice(0,7)), padrao = todas.length ? 'todas' : 'mes';
+    const op = (v, html, qtd) => '<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="radio" name="db-cal-escopo" value="'+v+'" '+(padrao===v?'checked':'')+(qtd?'':' disabled')+' style="margin-top:3px"><span>'+html+'</span></label>';
+    openSheet('Exportar para o calendário',
+      op('todas', '<b>Todas as contas previstas</b> ('+todas.length+')'+(todas.length?'<br><small class="muted">de '+esc(ml(todas[0].date))+' até '+esc(ml(todas[todas.length-1].date))+'</small>':''), todas.length)
+      + op('mes', 'Só <b>'+esc(DB.monthLabel(ym))+'</b> ('+mes.length+')', mes.length)
+      + '<label for="db-cal-time">Horário do evento</label><input class="db-field" id="db-cal-time" type="time" value="'+esc(calTime())+'">'
+      + '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="db-cal-a1" checked> Alarme 1 dia antes</label>'
+      + '<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="db-cal-a0" checked> Alarme na hora do evento</label>'
+      + (atrasadas ? '<p class="muted" style="font-size:12.5px">'+atrasadas+' conta(s) atrasada(s) não entram: a data já passou.</p>' : '')
+      + '<p class="muted" style="font-size:12.5px">Depois de baixar, toque na notificação do arquivo e escolha <b>Google Agenda</b>. Reexportar atualiza os eventos, sem duplicar.</p>'
+      + '<button class="btn block" onclick="DB.saveCalExport(\''+ym+'\')">Baixar arquivo do calendário</button>'
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.saveCalExport = function(ym){
+    const sel = document.querySelector('input[name="db-cal-escopo"]:checked'), escopo = sel ? sel.value : 'mes';
+    const itens = escopo==='todas' ? DB.calAll() : DB.calBills(ym), time = (document.getElementById('db-cal-time').value || '09:00');
+    if(!itens.length){ toast('Não há contas nessa opção.'); return; }
+    localStorage.setItem('dioneCalTime', time);
+    const ics = DB.buildICS(itens, time, {antes:document.getElementById('db-cal-a1').checked, hora:document.getElementById('db-cal-a0').checked});
+    const blob = new Blob([ics], {type:'text/calendar;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = escopo==='todas' ? 'contas-previstas-'+todayStr()+'.ics' : 'contas-'+ym+'.ics';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    closeSheet(); toast('Arquivo baixado ('+itens.length+' contas). Toque na notificação e escolha Google Agenda.');
+  };
+
+  /* botão também no topo de "Entradas e Saídas" */
+  const rl = renderLancamentos;
+  renderLancamentos = function(){
+    return '<div class="card" style="padding:10px 14px"><button class="btn outline block" onclick="DB.openCalExport()">📅 Exportar todas as contas para o calendário</button></div>' + rl.apply(this, arguments);
   };
 })();
 </script>
