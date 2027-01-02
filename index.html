@@ -626,7 +626,7 @@ function renderLancamentos(){
       <div class="expenseActions">
         ${!l.applied?`<button class="btn small" onclick="applyLancNow('${l.id}')">Aplicar agora</button>`:`<button class="btn small outline" onclick="unapplyLancNow('${l.id}')">Desfazer</button>`}
         <button class="btn small outline" onclick="openLancForm('${l.id}')">Editar</button>
-        <button class="btn small outline" onclick="DB.openClone('${l.id}')">📋 Clonar</button>
+        <button class="btn small outline" onclick="DB.openClone('${l.id}')">📋 Clonar</button>${(!l.applied && l.type==='saida') ? `<button class="btn small outline" onclick="DB.calAddId('${l.id}')">📅 Agenda</button>` : ''}
       </div>
     </div>`).join('') : '<div class="emptyState">Nenhum lançamento encontrado</div>'}
   </div>`;
@@ -1547,7 +1547,7 @@ runAutoLancamentos=function(){};runAutoDebts=function(){};
 fmt=originalFmt;
 DB.roundMoney=x=>Math.round((Number(x)||0)*100)/100;
 const dbSavedApply=applyLancEffect;applyLancEffect=function(l){if(l.applied===true)return;dbSavedApply(l);state.saldo=DB.roundMoney(state.saldo)};
-DB.currentVersion='ATALHO-TEMPO-1';
+DB.currentVersion='AGENDA-CONTAS-1';
 DB.storageReady=DBStore.init();
 save=function(){if(!DBStore.ready)throw Error('Aguarde o carregamento dos dados');DB.normalize();DBStore.persist(state);};
 const dbReadyUnlock=tryUnlock;tryUnlock=function(){if(!DBStore.ready)return toast('Aguarde carregar seus dados');dbReadyUnlock()};
@@ -3563,6 +3563,99 @@ openLancForm=function(...args){const result=old(...args),desc=document.getElemen
     logHist('Limite aumentado: '+c.name+' +'+DB.rawMoney(v)+' → '+DB.rawMoney(c.limit));
     save(); closeSheet(); render();
     toast('Limite aumentado em '+DB.rawMoney(v)+' · disponível agora '+DB.rawMoney(r2(c.limit-emAberto(c))));
+  };
+})();
+</script>
+<script>
+/* ===== Contas no calendário: botão por conta (Google Agenda) + arquivo .ics do mês com alarmes ===== */
+(function(){
+  if(!window.DB) return;
+  const esc = s => DB.esc(String(s==null?'':s));
+  const pad = n => String(n).padStart(2,'0');
+  const calTime = () => localStorage.getItem('dioneCalTime') || '09:00';
+  const tz = () => { try{ return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo'; }catch(e){ return 'America/Sao_Paulo'; } };
+
+  DB.calBills = ym => allPendingCommitments()
+    .filter(l => l.type!=='entrada' && !l.noDate && l.date && String(l.date).slice(0,7)===ym && Number(l.amount)>0)
+    .sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.desc).localeCompare(String(b.desc)));
+  DB.calStamp = function(date, time, addMin){
+    const p = time.split(':').map(Number); let t = p[0]*60 + (p[1]||0) + (addMin||0); if(t>1439) t = 1439;
+    return date.replace(/-/g,'') + 'T' + pad(Math.floor(t/60)) + pad(t%60) + '00';
+  };
+  DB.calTitle = x => 'Pagar: ' + (x.desc||'Conta') + ' — ' + DB.rawMoney(x.amount);
+  DB.calDetails = x => 'Conta lançada no Didi.\nValor: ' + DB.rawMoney(x.amount) + (x.category ? '\nCategoria: ' + x.category : '') + '\nVencimento: ' + DB.fmtDateBR(x.date);
+  DB.fmtDateBR = d => String(d).split('-').reverse().join('/');
+  DB.calLink = function(x){
+    const t = calTime();
+    const p = new URLSearchParams({action:'TEMPLATE', text:DB.calTitle(x), dates:DB.calStamp(x.date,t,0)+'/'+DB.calStamp(x.date,t,30), ctz:tz(), details:DB.calDetails(x)});
+    return 'https://calendar.google.com/calendar/render?' + p.toString();
+  };
+  DB.calOpen = function(x){
+    const url = DB.calLink(x), w = window.open(url, '_blank', 'noopener');
+    if(!w) openSheet('Google Agenda', '<p>O navegador bloqueou a abertura. Toque no botão:</p><a class="btn block" href="'+esc(url)+'" target="_blank" rel="noopener">Abrir Google Agenda</a><button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Fechar</button>');
+    else toast('No Google Agenda, toque em Salvar para criar o evento.');
+  };
+  DB.calAddId = function(id){
+    const l = state.lancamentos.find(z=>z.id===id); if(!l) return;
+    DB.calOpen({desc:l.desc, amount:l.amount, date:l.date, category:l.category, ref:l.id});
+  };
+
+  /* ---- arquivo .ics ---- */
+  const icsEsc = s => String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+  const fold = line => { const out = []; while(line.length > 60){ out.push(line.slice(0,60)); line = ' ' + line.slice(60); } out.push(line); return out.join('\r\n'); };
+  const hash = s => { let h = 0; for(let i=0;i<s.length;i++){ h = ((h<<5)-h + s.charCodeAt(i))|0; } return (h>>>0).toString(36); };
+  DB.buildICS = function(itens, time, alarmes){
+    const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
+    const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Didi//Contas//PT-BR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Contas (Didi)'];
+    itens.forEach(x => {
+      const uid = 'didi-' + (x.ref ? String(x.ref) : hash((x.desc||'')+'|'+x.amount)) + '-' + x.date + '@didi.app';
+      L.push('BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+DB.calStamp(x.date,time,0),'DTEND:'+DB.calStamp(x.date,time,30),
+        'SUMMARY:'+icsEsc(DB.calTitle(x)),'DESCRIPTION:'+icsEsc(DB.calDetails(x)),'TRANSP:TRANSPARENT');
+      if(alarmes.antes) L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc('Amanhã vence: '+(x.desc||'Conta')+' — '+DB.rawMoney(x.amount)),'TRIGGER:-P1D','END:VALARM');
+      if(alarmes.hora) L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc('Vence hoje: '+(x.desc||'Conta')+' — '+DB.rawMoney(x.amount)),'TRIGGER:PT0S','END:VALARM');
+      L.push('END:VEVENT');
+    });
+    L.push('END:VCALENDAR');
+    return L.map(fold).join('\r\n') + '\r\n';
+  };
+  DB.openCalExport = function(ym){
+    const itens = DB.calBills(ym); if(!itens.length){ toast('Não há contas neste mês.'); return; }
+    openSheet('Exportar para o calendário',
+      '<p><b>'+itens.length+(itens.length===1?' conta':' contas')+'</b> de '+esc(DB.monthLabel(ym))+'. Cada uma vira um evento no dia do vencimento.</p>'
+      + '<label for="db-cal-time">Horário do evento</label><input class="db-field" id="db-cal-time" type="time" value="'+esc(calTime())+'">'
+      + '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="db-cal-a1" checked> Alarme 1 dia antes</label>'
+      + '<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="db-cal-a0" checked> Alarme na hora do evento</label>'
+      + '<p class="muted" style="font-size:12.5px">Depois de baixar, toque na notificação do arquivo e escolha <b>Google Agenda</b>. Se o alarme não tocar, confira o lembrete padrão nas configurações do Google Agenda.</p>'
+      + '<button class="btn block" onclick="DB.saveCalExport(\''+ym+'\')">Baixar arquivo do calendário</button>'
+      + '<button class="btn outline block" style="margin-top:8px" onclick="closeSheet()">Cancelar</button>');
+  };
+  DB.saveCalExport = function(ym){
+    const itens = DB.calBills(ym), time = (document.getElementById('db-cal-time').value || '09:00');
+    localStorage.setItem('dioneCalTime', time);
+    const ics = DB.buildICS(itens, time, {antes:document.getElementById('db-cal-a1').checked, hora:document.getElementById('db-cal-a0').checked});
+    const blob = new Blob([ics], {type:'text/calendar;charset=utf-8'}), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'contas-'+ym+'.ics'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    closeSheet(); toast('Arquivo baixado ('+itens.length+' contas). Toque na notificação e escolha Google Agenda.');
+  };
+
+  /* ---- botões dentro da lista "Contas a vencer" ---- */
+  const bl = DB.openBillsList;
+  DB.openBillsList = function(){
+    const r = bl.apply(this, arguments);
+    try{
+      const ym = DB.billsViewMonth ? DB.billsViewMonth(todayStr().slice(0,7)) : todayStr().slice(0,7), itens = DB.calBills(ym);
+      DB._calItens = itens;
+      const body = document.querySelector('.sheetBody'); if(!body) return r;
+      body.querySelectorAll('.db-pay-list li').forEach((li, i) => { if(!itens[i]) return;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small outline'; b.style.cssText = 'width:auto;display:inline-block;margin-top:6px;padding:4px 12px;font-size:12px;flex:none'; b.textContent = '📅 Agenda'; b.title = 'Adicionar ao Google Agenda';
+        b.onclick = function(ev){ ev.stopPropagation(); DB.calOpen(DB._calItens[i]); }; (li.firstElementChild || li).appendChild(b); });
+      if(itens.length){
+        const ex = document.createElement('button'); ex.type = 'button'; ex.className = 'btn outline block'; ex.style.marginTop = '8px'; ex.textContent = '📅 Exportar estas contas para o calendário';
+        ex.onclick = function(){ DB.openCalExport(ym); };
+        const fechar = [...body.querySelectorAll('button.btn.block')].pop(); if(fechar) fechar.parentNode.insertBefore(ex, fechar); else body.appendChild(ex);
+      }
+    }catch(e){}
+    return r;
   };
 })();
 </script>
